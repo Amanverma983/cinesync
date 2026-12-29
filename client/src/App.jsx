@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import LandingPage from './pages/LandingPage.jsx';
 import RoomPage from './pages/RoomPage.jsx';
 import ToastContainer from './components/ToastContainer.jsx';
+import IntroSplash from './components/IntroSplash.jsx';
 import {
   ROOM_CODE_REGEX,
   getOrCreateClientId,
@@ -94,6 +95,7 @@ export default function App() {
 
   return (
     <>
+      <IntroSplash />
       {activeRoom ? (
         <RoomPage
           key={activeRoom.code}
