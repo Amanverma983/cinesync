@@ -487,31 +487,31 @@ export default function ScreenSharePlayer({
 
         {/* Viewer Loading / Failed Overlay */}
         {!isPresenter && connState === 'connecting' && !remoteStreamRef.current && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/85 px-6 text-center">
-            <Loader2 className="h-8 w-8 animate-spin text-cinema-red" />
-            <p className="font-display text-base font-bold text-white">
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 overflow-y-auto bg-black/85 px-4 py-3 text-center sm:gap-3 sm:px-6">
+            <Loader2 className="h-6 w-6 animate-spin text-cinema-red sm:h-8 sm:w-8" />
+            <p className="font-display text-sm font-bold text-white sm:text-base">
               Connecting to {presenterName || 'Host'}&apos;s live stream…
             </p>
-            <p className="max-w-sm text-xs text-zinc-400">
+            <p className="max-w-sm text-[11px] text-zinc-400 sm:text-xs">
               Setting up direct peer-to-peer video &amp; audio stream.
             </p>
           </div>
         )}
 
         {!isPresenter && connState === 'failed' && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/90 px-6 text-center">
-            <AlertTriangle className="h-8 w-8 text-amber-400" />
-            <p className="font-display text-base font-bold text-white">
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 overflow-y-auto bg-black/90 px-4 py-3 text-center sm:gap-3 sm:px-6">
+            <AlertTriangle className="h-6 w-6 text-amber-400 sm:h-8 sm:w-8" />
+            <p className="font-display text-sm font-bold text-white sm:text-base">
               Direct Stream Connection Failed
             </p>
-            <p className="max-w-sm text-xs text-zinc-400">
+            <p className="max-w-sm text-[11px] text-zinc-400 sm:text-xs">
               Some mobile carrier networks block direct peer-to-peer video. Tap retry, or switch to
-              URL Sync Mode for reliable playback on any network.
+              URL Sync Mode.
             </p>
             <button
               type="button"
               onClick={requestReconnect}
-              className="cinema-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white"
+              className="cinema-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold text-white sm:px-4 sm:py-2"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Retry Connection
             </button>
@@ -532,10 +532,10 @@ export default function ScreenSharePlayer({
 
         {/* Viewer Full Block Fallback */}
         {!isPresenter && needsTapToPlay && (
-          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/75 px-6 text-center backdrop-blur-sm">
-            <MonitorUp className="mb-3 h-9 w-9 text-cinema-red" />
-            <p className="font-display text-lg font-bold text-white">Live Stream Ready</p>
-            <p className="mt-1 max-w-sm text-xs text-zinc-300">
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center overflow-y-auto bg-black/80 px-4 py-3 text-center backdrop-blur-sm sm:px-6">
+            <MonitorUp className="mb-2 h-7 w-7 text-cinema-red sm:mb-3 sm:h-9 sm:w-9" />
+            <p className="font-display text-sm font-bold text-white sm:text-lg">Live Stream Ready</p>
+            <p className="mt-1 max-w-sm text-[11px] text-zinc-300 sm:text-xs">
               Tap once to watch {presenterName || 'Host'}&apos;s screen with sound.
             </p>
             <button
@@ -557,7 +557,7 @@ export default function ScreenSharePlayer({
                   setAutoMutedForSync(true);
                 }
               }}
-              className="cinema-btn-primary mt-4 rounded-full px-5 py-2.5 text-sm font-semibold text-white"
+              className="cinema-btn-primary mt-3 rounded-full px-4 py-2 text-xs font-semibold text-white sm:mt-4 sm:px-5 sm:py-2.5 sm:text-sm"
             >
               Watch Live with Sound
             </button>

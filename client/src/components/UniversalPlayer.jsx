@@ -425,22 +425,22 @@ export default function UniversalPlayer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [media?.type, togglePlay, seekBy, toggleMute, toggleFullscreen]);
 
-  // Empty cinema state
+  // Empty cinema state (grows naturally on narrow phones so icon & button are never clipped)
   if (!media) {
     return (
-      <div className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0a0a0f] px-5 text-center shadow-card sm:px-6">
+      <div className="relative flex min-h-[240px] w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0a0a0f] px-5 py-7 text-center shadow-card sm:min-h-0 sm:aspect-video sm:px-6 sm:py-6">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(229,9,20,0.14),transparent_65%)]"
         />
         <div className="relative z-10 flex flex-col items-center">
-          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-cinema-red/12 text-cinema-red ring-1 ring-cinema-red/30">
-            <Film className="h-8 w-8" />
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-cinema-red/12 text-cinema-red ring-1 ring-cinema-red/30 sm:mb-4 sm:h-16 sm:w-16">
+            <Film className="h-6 w-6 sm:h-8 sm:w-8" />
           </div>
-          <h2 className="font-display text-xl font-bold text-white sm:text-2xl">
+          <h2 className="font-display text-lg font-bold text-white sm:text-2xl">
             Your Private Theater is Ready
           </h2>
-          <p className="mt-2 max-w-md text-sm leading-relaxed text-zinc-400">
+          <p className="mt-1.5 max-w-md text-xs leading-relaxed text-zinc-400 sm:mt-2 sm:text-sm">
             Paste a direct <span className="text-zinc-200">MP4 / WebM</span> link, a{' '}
             <span className="text-zinc-200">YouTube</span> video, or an embeddable URL to start
             watching together in real time.
@@ -448,7 +448,7 @@ export default function UniversalPlayer({
           <button
             type="button"
             onClick={onOpenMediaModal}
-            className="cinema-btn-primary mt-6 inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold text-white"
+            className="cinema-btn-primary mt-4 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white sm:mt-6 sm:py-3"
           >
             <Play className="h-4 w-4 fill-current" />
             Load Video URL
@@ -458,21 +458,21 @@ export default function UniversalPlayer({
     );
   }
 
-  // Unsupported / DRM / Embed-blocked state
+  // Unsupported / DRM / Embed-blocked state (never clips text or action buttons on mobile)
   if (media.embedBlocked || media.type === 'unsupported' || media.type === 'embed-blocked') {
     return (
-      <div className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-red-500/30 bg-[#10080a] px-5 py-6 text-center shadow-card sm:px-6 sm:py-8">
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-red-500/15 text-red-400 ring-1 ring-red-500/25">
-          <ShieldAlert className="h-7 w-7" />
+      <div className="relative flex min-h-[240px] w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-red-500/30 bg-[#10080a] px-5 py-7 text-center shadow-card sm:min-h-0 sm:aspect-video sm:px-6 sm:py-8">
+        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/15 text-red-400 ring-1 ring-red-500/25 sm:mb-4 sm:h-14 sm:w-14">
+          <ShieldAlert className="h-6 w-6 sm:h-7 sm:w-7" />
         </div>
-        <h3 className="font-display text-lg font-bold text-white sm:text-xl">
+        <h3 className="font-display text-base font-bold text-white sm:text-xl">
           Embedding Not Permitted
         </h3>
-        <p className="mt-2 max-w-lg text-sm leading-relaxed text-zinc-300">
+        <p className="mt-2 max-w-lg text-xs leading-relaxed text-zinc-300 sm:text-sm">
           {media.message ||
             'This website restricts embedding or uses DRM/authentication that CineSync does not bypass.'}
         </p>
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5 sm:mt-6 sm:gap-3">
           <a
             href={media.sourceUrl}
             target="_blank"
@@ -559,7 +559,7 @@ export default function UniversalPlayer({
           </div>
         )}
 
-        <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-card">
+        <div className="relative h-[52dvh] min-h-[260px] max-h-[420px] w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-card sm:h-auto sm:min-h-0 sm:max-h-none sm:aspect-video">
           <iframe
             src={media.embedUrl || media.sourceUrl}
             title={media.title || 'Embedded media'}
@@ -721,11 +721,12 @@ export default function UniversalPlayer({
 
       {/* Browser Autoplay Policy Prompt */}
       {autoplayBlocked && !mediaError && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/70 px-6 text-center backdrop-blur-sm">
-          <p className="font-display text-lg font-bold text-white">Playback is Ready to Sync</p>
-          <p className="mt-1.5 max-w-sm text-xs text-zinc-300">
-            Your phone blocked autoplay (e.g. Low Power Mode). Tap once to jump into sync with your
-            partner.
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center overflow-y-auto bg-black/75 px-4 py-3 text-center backdrop-blur-sm sm:px-6">
+          <p className="font-display text-sm font-bold text-white sm:text-lg">
+            Playback is Ready to Sync
+          </p>
+          <p className="mt-1 max-w-sm text-[11px] text-zinc-300 sm:mt-1.5 sm:text-xs">
+            Your phone blocked autoplay. Tap once to jump into sync with your partner.
           </p>
           <button
             type="button"
@@ -747,9 +748,9 @@ export default function UniversalPlayer({
                 }
               }
             }}
-            className="cinema-btn-primary mt-4 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white"
+            className="cinema-btn-primary mt-3 inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white sm:mt-4 sm:px-5 sm:py-2.5 sm:text-sm"
           >
-            <Play className="h-4 w-4 fill-current" />
+            <Play className="h-3.5 w-3.5 fill-current sm:h-4 sm:w-4" />
             Tap to Sync & Play
           </button>
         </div>
@@ -782,27 +783,29 @@ export default function UniversalPlayer({
 
       {/* Playback Error Overlay */}
       {mediaError && (
-        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#0f080a]/95 px-6 text-center">
-          <div className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/15 text-red-400">
-            <AlertTriangle className="h-6 w-6" />
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center overflow-y-auto bg-[#0f080a]/95 px-4 py-3 text-center sm:px-6 sm:py-6">
+          <div className="mb-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-500/15 text-red-400 sm:mb-3 sm:h-12 sm:w-12 sm:rounded-2xl">
+            <AlertTriangle className="h-5 w-5 sm:h-6 sm:w-6" />
           </div>
-          <h3 className="font-display text-lg font-bold text-white">Media Playback Error</h3>
-          <p className="mt-2 max-w-md text-xs leading-relaxed text-zinc-300 sm:text-sm">
+          <h3 className="font-display text-sm font-bold text-white sm:text-lg">
+            Media Playback Error
+          </h3>
+          <p className="mt-1 max-w-md text-[11px] leading-snug text-zinc-300 sm:mt-2 sm:text-sm sm:leading-relaxed">
             {mediaError}
           </p>
-          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+          <div className="mt-3 flex flex-wrap justify-center gap-2 sm:mt-5 sm:gap-2.5">
             <a
               href={media.sourceUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/10"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-white/10 sm:px-3.5 sm:py-2 sm:text-xs"
             >
-              Open Direct Link <ExternalLink className="h-3.5 w-3.5" />
+              Open Link <ExternalLink className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
             </a>
             <button
               type="button"
               onClick={onOpenMediaModal}
-              className="cinema-btn-primary rounded-xl px-4 py-2 text-xs font-semibold text-white"
+              className="cinema-btn-primary rounded-xl px-3.5 py-1.5 text-[11px] font-semibold text-white sm:px-4 sm:py-2 sm:text-xs"
             >
               Load Another URL
             </button>
