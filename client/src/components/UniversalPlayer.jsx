@@ -411,7 +411,7 @@ export default function UniversalPlayer({
   // Empty cinema state
   if (!media) {
     return (
-      <div className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0a0a0f] px-6 text-center shadow-card">
+      <div className="relative flex min-h-[250px] aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-none border-y border-white/[0.08] bg-[#0a0a0f] px-5 text-center shadow-card sm:min-h-0 sm:rounded-2xl sm:border sm:px-6">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(229,9,20,0.14),transparent_65%)]"
@@ -444,7 +444,7 @@ export default function UniversalPlayer({
   // Unsupported / DRM / Embed-blocked state
   if (media.embedBlocked || media.type === 'unsupported' || media.type === 'embed-blocked') {
     return (
-      <div className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-red-500/30 bg-[#10080a] px-6 py-8 text-center shadow-card">
+      <div className="relative flex min-h-[250px] aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-none border-y border-red-500/30 bg-[#10080a] px-5 py-6 text-center shadow-card sm:min-h-0 sm:rounded-2xl sm:border sm:px-6 sm:py-8">
         <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-red-500/15 text-red-400 ring-1 ring-red-500/25">
           <ShieldAlert className="h-7 w-7" />
         </div>
@@ -542,7 +542,7 @@ export default function UniversalPlayer({
           </div>
         )}
 
-        <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-card">
+        <div className="relative min-h-[250px] aspect-video w-full overflow-hidden rounded-none border-y border-white/[0.08] bg-black shadow-card sm:min-h-0 sm:rounded-2xl sm:border">
           <iframe
             src={media.embedUrl || media.sourceUrl}
             title={media.title || 'Embedded media'}
@@ -554,18 +554,18 @@ export default function UniversalPlayer({
           {renderReactions()}
         </div>
 
-        <p className="text-[11px] text-zinc-500">
-          Blank or refused-to-connect screen? That site blocks iframe embedding on external
-          domains.{' '}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 text-[11px] text-zinc-400 sm:px-0">
+          <span>
+            If the screen stays blank, that website does not allow embedding.
+          </span>
           <button
             type="button"
             onClick={onOpenMediaModal}
-            className="font-medium text-zinc-300 underline decoration-zinc-600 underline-offset-2 hover:text-white"
+            className="font-semibold text-cinema-red underline decoration-cinema-red/50 underline-offset-2 hover:text-red-300"
           >
-            Switch to a direct MP4/WebM or YouTube link
+            Try MP4 / YouTube / Drive
           </button>
-          .
-        </p>
+        </div>
       </div>
     );
   }
@@ -580,7 +580,7 @@ export default function UniversalPlayer({
       onMouseMove={revealControls}
       onTouchStart={revealControls}
       onMouseLeave={() => isPlaying && setShowControls(false)}
-      className="group relative aspect-video w-full select-none overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-card"
+      className="group relative min-h-[240px] aspect-video w-full select-none overflow-hidden rounded-none border-y border-white/[0.08] bg-black shadow-card sm:min-h-0 sm:rounded-2xl sm:border"
     >
       <video
         ref={videoRef}

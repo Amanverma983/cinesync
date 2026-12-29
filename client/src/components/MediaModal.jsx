@@ -154,11 +154,10 @@ export default function MediaModal({ isOpen, onClose, onSelectMedia }) {
         <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-white/[0.06] bg-black/40 p-3 text-[11px] leading-relaxed text-zinc-400">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500" />
           <div>
-            <span className="font-semibold text-zinc-300">Compatibility:</span> Direct MP4/WebM and
-            YouTube links support full play/pause/seek sync.{' '}
-            <Globe className="inline h-3 w-3 text-zinc-500" /> External sites are embedded only if
-            permitted—DRM platforms (Netflix, Prime Video, Disney+, etc.) cannot be embedded or
-            bypassed.
+            <span className="font-semibold text-zinc-300">Works best with:</span> Direct MP4/WebM,
+            YouTube, Dropbox links, and Google Drive videos (&ldquo;Anyone with the link&rdquo;).{' '}
+            <Globe className="inline h-3 w-3 text-zinc-500" /> Sites that block iframe embedding or
+            use DRM (Netflix, Prime, Hotstar, etc.) cannot be played inside CineSync.
           </div>
         </div>
       </div>

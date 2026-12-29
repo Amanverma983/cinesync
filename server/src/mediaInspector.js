@@ -128,6 +128,25 @@ function extractDailymotionId(url) {
   return null;
 }
 
+function extractGoogleDriveId(url) {
+  const host = url.hostname.replace(/^www\./i, '').toLowerCase();
+  if (host !== 'drive.google.com') return null;
+  const fileMatch = url.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+  if (fileMatch) return fileMatch[1];
+  const idParam = url.searchParams.get('id');
+  if (idParam && /^[a-zA-Z0-9_-]{10,}$/.test(idParam)) return idParam;
+  return null;
+}
+
+function normalizeDropboxDirectUrl(url) {
+  const host = url.hostname.replace(/^www\./i, '').toLowerCase();
+  if (host !== 'dropbox.com' && host !== 'dl.dropboxusercontent.com') return null;
+  const copy = new URL(url.toString());
+  copy.searchParams.delete('dl');
+  copy.searchParams.set('raw', '1');
+  return copy.toString();
+}
+
 function matchDrmService(url) {
   const hostAndPath = `${url.hostname}${url.pathname}`;
   for (const service of KNOWN_DRM_DOMAINS) {
@@ -246,7 +265,44 @@ export async function inspectMediaUrl(rawUrl) {
       title: `Dailymotion Video (${dmId})`,
       syncSupport: 'limited',
       embedBlocked: false,
-      message: 'Dailymotion embed loaded. Because cross-origin iframe controls are restricted by browsers, play/pause/seek sync may be limited.',
+      message: 'Dailymotion embed loaded. Cross-origin iframe controls limit automatic play/pause sync.',
+    };
+  }
+
+  // Google Drive shared video link -> preview embed
+  const gdriveId = extractGoogleDriveId(parsed);
+  if (gdriveId) {
+    return {
+      ok: true,
+      type: 'embed',
+      provider: 'Google Drive',
+      videoId: gdriveId,
+      sourceUrl: href,
+      embedUrl: `https://drive.google.com/file/d/${gdriveId}/preview`,
+      title: `Google Drive Video`,
+      syncSupport: 'limited',
+      embedBlocked: false,
+      message: 'Google Drive preview loaded. Make sure sharing is set to "Anyone with the link" so both viewers can watch.',
+    };
+  }
+
+  // Dropbox shared video link -> direct HTML5 video stream
+  const dropboxDirect = normalizeDropboxDirectUrl(parsed);
+  if (dropboxDirect) {
+    const fileName = decodeURIComponent(parsed.pathname.split('/').pop() || 'Dropbox Video')
+      .replace(/\.(mp4|webm|ogg|ogv|mov|m4v)$/i, '')
+      .replace(/[-_]+/g, ' ')
+      .trim();
+    return {
+      ok: true,
+      type: 'direct',
+      provider: 'Dropbox Video',
+      sourceUrl: href,
+      embedUrl: dropboxDirect,
+      title: fileName || 'Dropbox Video',
+      syncSupport: 'full',
+      embedBlocked: false,
+      message: 'Dropbox direct stream ready with full real-time HTML5 synchronization.',
     };
   }
 
