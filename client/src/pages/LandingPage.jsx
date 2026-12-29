@@ -15,6 +15,7 @@ import {
   Link2,
 } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo.jsx';
+import CreatorBadge from '../components/CreatorBadge.jsx';
 import {
   ROOM_CODE_REGEX,
   apiRequest,
@@ -167,6 +168,11 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-cinema-red" />
                 <span>Desktop, iOS & Android</span>
               </div>
+            </div>
+
+            {/* Creator Signature on Hero */}
+            <div className="mt-5 sm:mt-7">
+              <CreatorBadge variant="pill" />
             </div>
           </div>
 
@@ -485,11 +491,14 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
         </section>
 
         {/* Footer */}
-        <footer className="mt-16 flex flex-col items-center justify-between gap-3 border-t border-white/[0.06] pt-6 text-xs text-zinc-500 sm:flex-row">
-          <div className="flex items-center gap-2">
-            <span className="font-display font-semibold text-zinc-300">CineSync</span>
-            <span>·</span>
-            <span>Private two-person watch party</span>
+        <footer className="mt-16 flex flex-col items-center justify-between gap-4 border-t border-white/[0.06] pt-7 text-xs text-zinc-500 sm:flex-row">
+          <div className="flex flex-col items-center gap-3 sm:items-start">
+            <CreatorBadge variant="featured" />
+            <div className="flex items-center gap-2 text-zinc-400">
+              <span className="font-display font-semibold text-zinc-200">CineSync</span>
+              <span>·</span>
+              <span>Private watch party platform</span>
+            </div>
           </div>
           <p className="text-center sm:text-right">
             Respects DRM, authentication, and third-party embedding policies.

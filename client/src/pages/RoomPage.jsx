@@ -29,6 +29,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo.jsx';
+import CreatorBadge from '../components/CreatorBadge.jsx';
 import UniversalPlayer from '../components/UniversalPlayer.jsx';
 import ScreenSharePlayer from '../components/ScreenSharePlayer.jsx';
 import MediaModal from '../components/MediaModal.jsx';
@@ -786,6 +787,9 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
             Back to CineSync Home
           </button>
         </div>
+        <div className="mt-7">
+          <CreatorBadge variant="pill" />
+        </div>
       </div>
     );
   }
@@ -816,6 +820,9 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
             Cancel Request
           </button>
         </div>
+        <div className="mt-7">
+          <CreatorBadge variant="pill" />
+        </div>
       </div>
     );
   }
@@ -829,6 +836,9 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
           Entering Private Room <span className="font-mono text-cinema-red">{code}</span>
         </p>
         <p className="mt-1 text-xs text-zinc-400">Establishing real-time WebSocket sync…</p>
+        <div className="mt-8">
+          <CreatorBadge variant="pill" />
+        </div>
       </div>
     );
   }
@@ -1636,6 +1646,14 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
           </div>
         </aside>
       </main>
+
+      {/* Stylish Creator Credit Footer on Room Page */}
+      <footer className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-col items-center justify-center gap-2 px-4 pb-8 pt-2 sm:flex-row sm:justify-between sm:px-6">
+        <CreatorBadge variant="pill" />
+        <span className="text-[11px] text-zinc-500">
+          CineSync · Private Watch Party
+        </span>
+      </footer>
 
       <MediaModal
         isOpen={mediaModalOpen}
