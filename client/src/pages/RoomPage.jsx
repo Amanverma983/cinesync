@@ -3,16 +3,23 @@ import {
   Activity,
   Check,
   Copy,
+  Crown,
   Link2,
   Loader2,
+  Lock,
   LogOut,
   MessageSquare,
   MonitorUp,
   MonitorX,
   RefreshCw,
   Send,
+  ShieldCheck,
   Trash2,
   Tv,
+  Unlock,
+  UserCheck,
+  UserMinus,
+  UserX,
   Users,
   Wifi,
   WifiOff,
@@ -37,12 +44,19 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
   const messagesEndRef = useRef(null);
 
   const [joining, setJoining] = useState(true);
+  const [waitingApproval, setWaitingApproval] = useState(false);
   const [joinError, setJoinError] = useState('');
   const [connected, setConnected] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [rttMs, setRttMs] = useState(null);
 
   const [participants, setParticipants] = useState([]);
+  const [pendingRequests, setPendingRequests] = useState([]);
+  const [roomSettings, setRoomSettings] = useState({
+    maxUsers: 2,
+    locked: false,
+    approvalRequired: false,
+  });
   const [media, setMedia] = useState(null);
   const [remoteCommand, setRemoteCommand] = useState(null);
   const [screenShare, setScreenShare] = useState({
@@ -68,10 +82,20 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
   const [lastSyncNote, setLastSyncNote] = useState('');
 
   const inviteUrl = useMemo(() => buildInviteUrl(code), [code]);
-  const partner = useMemo(
-    () => participants.find((p) => !p.isSelf) || null,
+  const selfParticipant = useMemo(
+    () => participants.find((p) => p.isSelf) || null,
     [participants]
   );
+  const isHost = selfParticipant?.role === 'host';
+  const otherParticipants = useMemo(
+    () => participants.filter((p) => !p.isSelf),
+    [participants]
+  );
+  const connectedOthersCount = useMemo(
+    () => otherParticipants.filter((p) => p.connected).length,
+    [otherParticipants]
+  );
+  const partner = otherParticipants[0] || null;
 
   // Convert server playback snapshot into local expected timestamp using measured clock offset
   const getExpectedTime = useCallback((playback) => {
@@ -95,48 +119,67 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
     const socket = createSyncSocket();
     socketRef.current = socket;
 
+    const applyRoomSnapshot = (room, socket) => {
+      setParticipants(room.participants || []);
+      setPendingRequests(room.pendingRequests || []);
+      setRoomSettings({
+        maxUsers: room.maxUsers || 2,
+        locked: Boolean(room.locked),
+        approvalRequired: Boolean(room.approvalRequired),
+      });
+      setMedia(room.media || null);
+      setScreenShare(
+        room.screenShare || {
+          active: false,
+          hostClientId: null,
+          hostName: null,
+          startedAt: null,
+        }
+      );
+      setMessages(room.messages || []);
+      setActivity(room.activity || []);
+      if (room.playback) {
+        versionRef.current = room.playback.version || 0;
+        setRemoteCommand({
+          id: `init-${Date.now()}-${room.playback.version}`,
+          mode: 'initial',
+          playback: room.playback,
+        });
+      }
+      setWaitingApproval(false);
+      setJoining(false);
+      setJoinError('');
+      setReconnecting(false);
+
+      // Measure initial clock offset with server
+      const sentAt = Date.now();
+      socket.emit('sync:ping', sentAt, (pingRes) => {
+        if (pingRes?.serverTime) {
+          const rtt = Date.now() - sentAt;
+          setRttMs(rtt);
+          clockOffsetRef.current = pingRes.serverTime - (sentAt + rtt / 2);
+        }
+      });
+    };
+
     const joinPrivateRoom = () => {
       socket.emit('room:join', { code, name: displayName, clientId }, (res) => {
         if (!res?.ok) {
           setJoining(false);
+          setWaitingApproval(false);
           setJoinError(res?.message || 'Unable to join this private room.');
           return;
         }
 
-        const room = res.room;
-        setParticipants(room.participants || []);
-        setMedia(room.media || null);
-        setScreenShare(
-          room.screenShare || {
-            active: false,
-            hostClientId: null,
-            hostName: null,
-            startedAt: null,
-          }
-        );
-        setMessages(room.messages || []);
-        setActivity(room.activity || []);
-        if (room.playback) {
-          versionRef.current = room.playback.version || 0;
-          setRemoteCommand({
-            id: `init-${Date.now()}-${room.playback.version}`,
-            mode: 'initial',
-            playback: room.playback,
-          });
+        if (res.status === 'pending') {
+          setRoomSettings((prev) => ({ ...prev, maxUsers: res.maxUsers || prev.maxUsers }));
+          setJoining(false);
+          setWaitingApproval(true);
+          setJoinError('');
+          return;
         }
-        setJoining(false);
-        setJoinError('');
-        setReconnecting(false);
 
-        // Measure initial clock offset with server
-        const sentAt = Date.now();
-        socket.emit('sync:ping', sentAt, (pingRes) => {
-          if (pingRes?.serverTime) {
-            const rtt = Date.now() - sentAt;
-            setRttMs(rtt);
-            clockOffsetRef.current = pingRes.serverTime - (sentAt + rtt / 2);
-          }
-        });
+        applyRoomSnapshot(res.room, socket);
       });
     };
 
@@ -153,6 +196,51 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
 
     socket.on('room:participants', (list) => {
       setParticipants(Array.isArray(list) ? list : []);
+    });
+
+    socket.on('room:settings', (next) => {
+      if (!next) return;
+      setRoomSettings((prev) => ({
+        maxUsers: next.maxUsers ?? prev.maxUsers,
+        locked: typeof next.locked === 'boolean' ? next.locked : prev.locked,
+        approvalRequired:
+          typeof next.approvalRequired === 'boolean'
+            ? next.approvalRequired
+            : prev.approvalRequired,
+      }));
+    });
+
+    socket.on('room:pending', (list) => {
+      const arr = Array.isArray(list) ? list : [];
+      setPendingRequests((prev) => {
+        if (arr.length > prev.length) {
+          const newest = arr[arr.length - 1];
+          if (newest?.name) notify?.(`${newest.name} wants to join the room`, 'info');
+        }
+        return arr;
+      });
+    });
+
+    socket.on('room:approved', (payload) => {
+      if (payload?.room) {
+        notify?.('Host approved your request!', 'success');
+        applyRoomSnapshot(payload.room, socket);
+      }
+    });
+
+    socket.on('room:rejected', (payload) => {
+      setWaitingApproval(false);
+      setJoinError(payload?.message || 'The host declined your request to join.');
+    });
+
+    socket.on('room:kicked', (payload) => {
+      if (localScreenStreamRef.current) {
+        localScreenStreamRef.current.getTracks().forEach((t) => t.stop());
+        localScreenStreamRef.current = null;
+        setLocalScreenStream(null);
+      }
+      setWaitingApproval(false);
+      setJoinError(payload?.message || 'You were removed from this room by the host.');
     });
 
     socket.on('room:activity', (entry) => {
@@ -496,6 +584,53 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
     }
   }, [notify, stopScreenShare]);
 
+  // Host moderation handlers
+  const handleApproveRequest = (targetClientId) => {
+    socketRef.current?.emit('host:approve', { clientId: targetClientId }, (res) => {
+      if (!res?.ok && res?.error) notify?.(res.error, 'error');
+    });
+  };
+
+  const handleRejectRequest = (targetClientId) => {
+    socketRef.current?.emit('host:reject', { clientId: targetClientId }, (res) => {
+      if (res?.ok) notify?.('Join request declined', 'info');
+    });
+  };
+
+  const handleKickViewer = (targetClientId, name) => {
+    socketRef.current?.emit('host:kick', { clientId: targetClientId }, (res) => {
+      if (res?.ok) notify?.(`Removed ${name} from the room`, 'info');
+      else if (res?.error) notify?.(res.error, 'error');
+    });
+  };
+
+  const handleToggleLock = () => {
+    socketRef.current?.emit('host:toggle-lock', { locked: !roomSettings.locked }, (res) => {
+      if (res?.ok) {
+        notify?.(res.locked ? 'Room locked — no new viewers can join' : 'Room unlocked', 'info');
+      } else if (res?.error) {
+        notify?.(res.error, 'error');
+      }
+    });
+  };
+
+  const handleToggleApproval = () => {
+    socketRef.current?.emit(
+      'host:toggle-approval',
+      { approvalRequired: !roomSettings.approvalRequired },
+      (res) => {
+        if (res?.ok) {
+          notify?.(
+            res.approvalRequired ? 'Host approval lobby ON' : 'Host approval lobby OFF',
+            'info'
+          );
+        } else if (res?.error) {
+          notify?.(res.error, 'error');
+        }
+      }
+    );
+  };
+
   const handleLeave = () => {
     if (localScreenStreamRef.current) {
       localScreenStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -531,6 +666,36 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
             className="cinema-btn-primary mt-6 w-full rounded-xl py-3 text-sm font-semibold text-white"
           >
             Back to CineSync Home
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Waiting lobby screen (when host approval is enabled)
+  if (waitingApproval) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center hero-vignette px-5 text-center">
+        <div className="glass-panel w-full max-w-md rounded-2xl p-7 shadow-card">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-cinema-red/15 text-cinema-red ring-1 ring-cinema-red/30">
+            <ShieldCheck className="h-7 w-7 animate-pulse" />
+          </div>
+          <h1 className="font-display text-2xl font-bold text-white">Waiting for Host Approval</h1>
+          <p className="mt-2.5 text-sm leading-relaxed text-zinc-400">
+            You requested to join room <span className="font-mono font-bold text-white">{code}</span>{' '}
+            as <span className="font-semibold text-zinc-200">{displayName}</span>. You&apos;ll enter
+            automatically once the host accepts.
+          </p>
+          <div className="mt-5 flex items-center justify-center gap-2 text-xs text-zinc-400">
+            <Loader2 className="h-4 w-4 animate-spin text-cinema-red" />
+            Waiting in private lobby…
+          </div>
+          <button
+            type="button"
+            onClick={handleLeave}
+            className="mt-6 w-full rounded-xl border border-white/15 bg-white/5 py-3 text-sm font-semibold text-zinc-200 transition hover:bg-white/10"
+          >
+            Cancel Request
           </button>
         </div>
       </div>
@@ -608,11 +773,13 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                       : 'bg-zinc-500'
                 }`}
               />
-              {partner?.connected
-                ? `${partner.name} connected`
-                : partner?.reconnecting
-                  ? `${partner.name} reconnecting…`
-                  : 'Waiting for partner (1/2)'}
+              {connectedOthersCount > 1
+                ? `${connectedOthersCount} others connected (${participants.length}/${roomSettings.maxUsers})`
+                : partner?.connected
+                  ? `${partner.name} connected (${participants.length}/${roomSettings.maxUsers})`
+                  : partner?.reconnecting
+                    ? `${partner.name} reconnecting…`
+                    : `Waiting for viewers (${participants.length}/${roomSettings.maxUsers})`}
             </div>
 
             <button
@@ -723,8 +890,9 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
               socket={socketRef.current}
               isPresenter={screenShare.hostClientId === clientId && Boolean(localScreenStream)}
               localStream={localScreenStream}
+              presenterClientId={screenShare.hostClientId}
               presenterName={screenShare.hostName}
-              partnerConnected={Boolean(partner?.connected)}
+              otherParticipants={otherParticipants}
               onStopSharing={stopScreenShare}
               reactions={reactions}
             />
@@ -805,42 +973,125 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                 }`}
               />
               <span className="text-xs font-medium text-zinc-200">
-                {partner?.connected
-                  ? `${partner.name} is watching with you`
-                  : partner?.reconnecting
-                    ? `${partner.name} is reconnecting…`
-                    : 'Waiting for your partner to join'}
+                {connectedOthersCount > 1
+                  ? `${connectedOthersCount} others watching with you`
+                  : partner?.connected
+                    ? `${partner.name} is watching with you`
+                    : partner?.reconnecting
+                      ? `${partner.name} is reconnecting…`
+                      : 'Waiting for viewers to join'}
               </span>
             </div>
             <span className="font-mono text-xs text-zinc-400">
-              {participants.length}/2
+              {participants.length}/{roomSettings.maxUsers}
             </span>
           </div>
         </section>
 
-        {/* Right Sidebar: Viewers, Private Chat & Activity */}
+        {/* Right Sidebar: Viewers, Host Controls, Private Chat & Activity */}
         <aside className="flex flex-col gap-4 lg:col-span-4 xl:col-span-3">
-          {/* Private Room Viewers (Strictly 2 Seats) */}
+          {/* Pending Join Requests Card (Host Only) */}
+          {isHost && pendingRequests.length > 0 && (
+            <div className="rounded-2xl border border-cinema-red/40 bg-[#1a0b0e]/90 p-4 shadow-red-sm">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-red-200">
+                  <ShieldCheck className="h-3.5 w-3.5 text-cinema-red" />
+                  Join Requests
+                </div>
+                <span className="rounded-full bg-cinema-red px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                  {pendingRequests.length}
+                </span>
+              </div>
+              <div className="mt-3 space-y-2">
+                {pendingRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/45 px-3 py-2"
+                  >
+                    <span className="truncate text-xs font-semibold text-white">{req.name}</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleApproveRequest(req.id)}
+                        title="Allow viewer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-emerald-500"
+                      >
+                        <UserCheck className="h-3 w-3" />
+                        Allow
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRejectRequest(req.id)}
+                        title="Reject viewer"
+                        className="inline-flex items-center justify-center rounded-lg border border-red-500/35 bg-red-500/15 p-1 text-red-300 transition hover:bg-red-500/30 hover:text-white"
+                      >
+                        <UserX className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Private Room Viewers & Host Controls */}
           <div className="rounded-2xl border border-white/[0.08] bg-cinema-surface/80 p-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 <Users className="h-3.5 w-3.5 text-cinema-red" />
                 Private Room
+                {roomSettings.locked && (
+                  <Lock className="h-3 w-3 text-amber-400" title="Room locked" />
+                )}
               </div>
               <span className="rounded-full bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold text-zinc-300">
-                {participants.length} / 2
+                {participants.length} / {roomSettings.maxUsers}
               </span>
             </div>
 
-            <div className="mt-3 space-y-2">
+            {/* Host Controls Bar (Lock / Approval Lobby) */}
+            {isHost && (
+              <div className="mt-3 grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleToggleLock}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition ${
+                    roomSettings.locked
+                      ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                      : 'border-white/10 bg-black/30 text-zinc-300 hover:border-white/25 hover:text-white'
+                  }`}
+                >
+                  {roomSettings.locked ? (
+                    <Lock className="h-3 w-3" />
+                  ) : (
+                    <Unlock className="h-3 w-3" />
+                  )}
+                  {roomSettings.locked ? 'Locked' : 'Lock Room'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleApproval}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition ${
+                    roomSettings.approvalRequired
+                      ? 'border-cinema-red/45 bg-cinema-red/15 text-red-200'
+                      : 'border-white/10 bg-black/30 text-zinc-300 hover:border-white/25 hover:text-white'
+                  }`}
+                >
+                  <ShieldCheck className="h-3 w-3" />
+                  {roomSettings.approvalRequired ? 'Lobby ON' : 'Approval'}
+                </button>
+              </div>
+            )}
+
+            <div className="mt-3 max-h-48 space-y-2 overflow-y-auto pr-0.5">
               {participants.map((p) => (
                 <div
                   key={p.id}
-                  className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-black/35 px-3 py-2.5"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-black/35 px-3 py-2"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <div
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
                         p.isSelf
                           ? 'bg-cinema-red/20 text-cinema-red ring-1 ring-cinema-red/40'
                           : 'bg-white/10 text-white ring-1 ring-white/20'
@@ -849,38 +1100,59 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                       {(p.name || 'V').charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-white">
-                        {p.name}{' '}
-                        {p.isSelf && <span className="font-normal text-zinc-400">(You)</span>}
+                      <p className="flex items-center gap-1 truncate text-xs font-semibold text-white">
+                        <span className="truncate">{p.name}</span>
+                        {p.role === 'host' && (
+                          <Crown className="h-3 w-3 shrink-0 text-amber-400" title="Host" />
+                        )}
+                        {p.isSelf && (
+                          <span className="shrink-0 font-normal text-zinc-400">(You)</span>
+                        )}
                       </p>
                       <p className="text-[10px] uppercase tracking-wider text-zinc-500">
-                        {p.role === 'host' ? 'Host' : 'Guest'}
+                        {p.role === 'host' ? 'Host' : 'Viewer'}
                       </p>
                     </div>
                   </div>
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      p.connected
-                        ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
-                        : 'bg-amber-400 animate-pulse'
-                    }`}
-                    title={p.connected ? 'Connected' : 'Reconnecting'}
-                  />
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {isHost && !p.isSelf && (
+                      <button
+                        type="button"
+                        onClick={() => handleKickViewer(p.id, p.name)}
+                        title={`Remove & block ${p.name}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/25 bg-red-500/10 px-2 py-1 text-[10px] font-semibold text-red-300 transition hover:bg-red-500/25 hover:text-white"
+                      >
+                        <UserMinus className="h-3 w-3" />
+                        Kick
+                      </button>
+                    )}
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        p.connected
+                          ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                          : 'bg-amber-400 animate-pulse'
+                      }`}
+                      title={p.connected ? 'Connected' : 'Reconnecting'}
+                    />
+                  </div>
                 </div>
               ))}
 
-              {participants.length < 2 && (
+              {participants.length < roomSettings.maxUsers && (
                 <button
                   type="button"
                   onClick={handleCopyLink}
-                  className="flex w-full items-center justify-between rounded-xl border border-dashed border-white/15 bg-white/[0.02] px-3 py-2.5 text-left transition hover:border-cinema-red/50 hover:bg-cinema-red/5"
+                  className="flex w-full items-center justify-between rounded-xl border border-dashed border-white/15 bg-white/[0.02] px-3 py-2 text-left transition hover:border-cinema-red/50 hover:bg-cinema-red/5"
                 >
                   <div className="flex items-center gap-2.5">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-white/20 text-zinc-500">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-full border border-dashed border-white/20 text-zinc-500">
                       <Users className="h-3.5 w-3.5" />
                     </div>
                     <div>
-                      <p className="text-xs font-medium text-zinc-300">Open Seat</p>
+                      <p className="text-xs font-medium text-zinc-300">
+                        {roomSettings.maxUsers - participants.length} Open Seat
+                        {roomSettings.maxUsers - participants.length > 1 ? 's' : ''}
+                      </p>
                       <p className="text-[10px] text-zinc-500">Tap to copy invite link</p>
                     </div>
                   </div>

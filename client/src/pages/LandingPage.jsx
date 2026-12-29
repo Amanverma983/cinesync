@@ -27,6 +27,8 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
   const [mode, setMode] = useState(initialCode ? 'join' : 'create');
   const [displayName, setDisplayName] = useState(() => getSavedDisplayName());
   const [roomCode, setRoomCode] = useState(initialCode);
+  const [maxUsers, setMaxUsers] = useState(2);
+  const [approvalRequired, setApprovalRequired] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(initialError);
 
@@ -47,7 +49,7 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
 
       const { ok, data } = await apiRequest('/api/rooms', {
         method: 'POST',
-        body: JSON.stringify({ name: cleanName, clientId }),
+        body: JSON.stringify({ name: cleanName, clientId, maxUsers, approvalRequired }),
       });
 
       if (!ok || !data?.ok) {
@@ -112,7 +114,7 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
         <div className="flex items-center gap-3">
           <span className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-zinc-300 sm:inline-flex">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-            Private · Max 2 Viewers
+            Private · Up to 10 Viewers
           </span>
           <button
             type="button"
@@ -134,7 +136,7 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
           <div className="lg:col-span-7 animate-fade-in">
             <div className="inline-flex items-center gap-2 rounded-full border border-cinema-red/30 bg-cinema-red/10 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-red-200">
               <Sparkles className="h-3.5 w-3.5 text-cinema-red" />
-              PRIVATE TWO-PERSON WATCH PARTY
+              PRIVATE WATCH PARTY · UP TO 10 VIEWERS
             </div>
 
             <h1 className="mt-6 font-display text-4xl font-extrabold leading-[1.05] tracking-tight text-white sm:text-6xl">
@@ -142,13 +144,13 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
               <span className="bg-gradient-to-r from-[#FF3B45] via-[#E50914] to-[#B20710] bg-clip-text text-transparent">
                 perfectly in sync
               </span>{' '}
-              for two.
+              together.
             </h1>
 
             <p className="mt-5 max-w-xl text-base leading-relaxed text-zinc-400 sm:text-lg">
-              Create an invite-only screening room in one tap. Paste a direct MP4, WebM, YouTube, or
-              embeddable link and enjoy real-time play, pause, and seek synchronization—no public
-              directories, no clutter, no third wheel.
+              Create an invite-only screening room for 2 to 10 people with full host controls. Share
+              direct MP4/WebM links, YouTube videos, or live screen share with audio—approve guests,
+              lock rooms, and kick anyone anytime.
             </p>
 
             {/* Quick trust indicators */}
@@ -232,15 +234,63 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
                     />
                   </div>
 
-                  <div className="rounded-xl border border-white/[0.06] bg-white/[0.025] p-3.5 text-xs leading-relaxed text-zinc-400">
-                    <div className="flex items-start gap-2.5">
-                      <Lock className="mt-0.5 h-4 w-4 shrink-0 text-cinema-red" />
-                      <span>
-                        We&apos;ll generate a unique <strong className="text-zinc-200">6-digit code</strong>{' '}
-                        and invite link. Only one other person can join your room.
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                        Room Size (Max Viewers)
+                      </span>
+                      <span className="font-mono text-xs font-semibold text-cinema-red">
+                        {maxUsers} {maxUsers === 2 ? '(Duo)' : 'viewers'}
                       </span>
                     </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[2, 4, 6, 8, 10].map((size) => (
+                        <button
+                          key={size}
+                          type="button"
+                          onClick={() => setMaxUsers(size)}
+                          className={`rounded-xl border py-2 font-mono text-xs font-bold transition ${
+                            maxUsers === size
+                              ? 'border-cinema-red bg-cinema-red/20 text-white ring-1 ring-cinema-red/40'
+                              : 'border-white/10 bg-black/40 text-zinc-400 hover:border-white/25 hover:text-white'
+                          }`}
+                        >
+                          {size}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setApprovalRequired((prev) => !prev)}
+                    className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
+                      approvalRequired
+                        ? 'border-cinema-red/45 bg-cinema-red/10'
+                        : 'border-white/[0.08] bg-white/[0.025] hover:border-white/20'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 pr-2">
+                      <Lock className={`h-4 w-4 shrink-0 ${approvalRequired ? 'text-cinema-red' : 'text-zinc-500'}`} />
+                      <div>
+                        <p className="text-xs font-semibold text-zinc-100">Host Approval Lobby</p>
+                        <p className="text-[11px] text-zinc-400">
+                          Accept or reject guests before they enter
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`relative h-5 w-9 shrink-0 rounded-full transition ${
+                        approvalRequired ? 'bg-cinema-red' : 'bg-white/15'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
+                          approvalRequired ? 'translate-x-4' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </span>
+                  </button>
 
                   {error && (
                     <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-950/40 px-3.5 py-2.5 text-xs text-red-200">

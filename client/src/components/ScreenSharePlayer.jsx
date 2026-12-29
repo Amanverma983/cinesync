@@ -33,18 +33,24 @@ export default function ScreenSharePlayer({
   socket,
   isPresenter,
   localStream,
+  presenterClientId,
   presenterName,
-  partnerConnected,
+  otherParticipants = [],
   onStopSharing,
   reactions = [],
 }) {
   const wrapperRef = useRef(null);
   const videoRef = useRef(null);
-  const pcRef = useRef(null);
-  const pendingCandidatesRef = useRef([]);
+
+  // Multi-viewer mesh map (presenter holds 1 RTCPeerConnection per viewerClientId)
+  const pcsRef = useRef(new Map());
+  const pendingCandidatesByPeerRef = useRef(new Map());
+  const viewerPcRef = useRef(null);
+  const viewerPendingCandidatesRef = useRef([]);
   const remoteStreamRef = useRef(null);
 
   const [connState, setConnState] = useState(isPresenter ? 'waiting' : 'connecting');
+  const [connectedViewerCount, setConnectedViewerCount] = useState(0);
   const [hasAudioTrack, setHasAudioTrack] = useState(false);
   const [isMuted, setIsMuted] = useState(isPresenter);
   const [volume, setVolume] = useState(1);
@@ -52,31 +58,53 @@ export default function ScreenSharePlayer({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [needsTapToPlay, setNeedsTapToPlay] = useState(false);
 
-  const cleanupPeerConnection = useCallback(() => {
-    if (pcRef.current) {
+  const closeSinglePeer = useCallback((peerId) => {
+    const pc = pcsRef.current.get(peerId);
+    if (pc) {
       try {
-        pcRef.current.ontrack = null;
-        pcRef.current.onicecandidate = null;
-        pcRef.current.onconnectionstatechange = null;
-        pcRef.current.close();
+        pc.ontrack = null;
+        pc.onicecandidate = null;
+        pc.onconnectionstatechange = null;
+        pc.close();
       } catch {
         // Ignore teardown issues
       }
-      pcRef.current = null;
+      pcsRef.current.delete(peerId);
     }
-    pendingCandidatesRef.current = [];
+    pendingCandidatesByPeerRef.current.delete(peerId);
   }, []);
 
-  const flushCandidates = useCallback(async (pc) => {
-    if (!pc.remoteDescription) return;
-    const queue = pendingCandidatesRef.current.splice(0);
-    for (const candidate of queue) {
-      try {
-        await pc.addIceCandidate(new RTCIceCandidate(candidate));
-      } catch {
-        // Ignore stale candidate
-      }
+  const closeAllPresenterPeers = useCallback(() => {
+    for (const peerId of Array.from(pcsRef.current.keys())) {
+      closeSinglePeer(peerId);
     }
+    setConnectedViewerCount(0);
+  }, [closeSinglePeer]);
+
+  const closeViewerPc = useCallback(() => {
+    if (viewerPcRef.current) {
+      try {
+        viewerPcRef.current.ontrack = null;
+        viewerPcRef.current.onicecandidate = null;
+        viewerPcRef.current.onconnectionstatechange = null;
+        viewerPcRef.current.close();
+      } catch {
+        // Ignore teardown issues
+      }
+      viewerPcRef.current = null;
+    }
+    viewerPendingCandidatesRef.current = [];
+  }, []);
+
+  const updateConnectedCount = useCallback(() => {
+    let count = 0;
+    for (const pc of pcsRef.current.values()) {
+      if (pc.connectionState === 'connected') count += 1;
+    }
+    setConnectedViewerCount(count);
+    if (count > 0) setConnState('connected');
+    else if (pcsRef.current.size > 0) setConnState('connecting');
+    else setConnState('waiting');
   }, []);
 
   const toggleFullscreen = useCallback(async () => {
@@ -110,7 +138,7 @@ export default function ScreenSharePlayer({
     };
   }, []);
 
-  // Presenter side: bind local preview & send SDP offer when viewer is ready
+  // PRESENTER SIDE: Multi-viewer mesh WebRTC (1 RTCPeerConnection per viewer)
   useEffect(() => {
     if (!isPresenter || !localStream || !socket) return;
 
@@ -119,16 +147,18 @@ export default function ScreenSharePlayer({
 
     if (videoRef.current) {
       videoRef.current.srcObject = localStream;
-      videoRef.current.muted = true; // Never play host's own audio back to avoid echo loop
+      videoRef.current.muted = true; // Avoid audio feedback echo on host
       videoRef.current.play().catch(() => {});
     }
 
-    const createAndSendOffer = async () => {
-      cleanupPeerConnection();
-      setConnState('connecting');
+    const createOfferForViewer = async (viewerClientId) => {
+      if (!viewerClientId) return;
+      closeSinglePeer(viewerClientId);
 
       const pc = new RTCPeerConnection({ iceServers: buildIceServers() });
-      pcRef.current = pc;
+      pcsRef.current.set(viewerClientId, pc);
+      pendingCandidatesByPeerRef.current.set(viewerClientId, []);
+      updateConnectedCount();
 
       localStream.getTracks().forEach((track) => {
         pc.addTrack(track, localStream);
@@ -136,16 +166,15 @@ export default function ScreenSharePlayer({
 
       pc.onicecandidate = (event) => {
         if (event.candidate) {
-          socket.emit('webrtc:ice-candidate', { candidate: event.candidate });
+          socket.emit('webrtc:ice-candidate', {
+            candidate: event.candidate,
+            targetClientId: viewerClientId,
+          });
         }
       };
 
       pc.onconnectionstatechange = () => {
-        const st = pc.connectionState;
-        if (st === 'connected') setConnState('connected');
-        else if (st === 'connecting') setConnState('connecting');
-        else if (st === 'failed') setConnState('failed');
-        else if (st === 'disconnected') setConnState('reconnecting');
+        updateConnectedCount();
       };
 
       try {
@@ -154,30 +183,51 @@ export default function ScreenSharePlayer({
           offerToReceiveVideo: false,
         });
         await pc.setLocalDescription(offer);
-        socket.emit('webrtc:offer', { sdp: pc.localDescription });
+        socket.emit('webrtc:offer', {
+          sdp: pc.localDescription,
+          targetClientId: viewerClientId,
+        });
       } catch {
-        setConnState('failed');
+        closeSinglePeer(viewerClientId);
+        updateConnectedCount();
       }
     };
 
-    const onViewerReady = () => {
-      createAndSendOffer();
+    const onViewerReady = ({ viewerClientId }) => {
+      createOfferForViewer(viewerClientId);
     };
 
-    const onAnswer = async ({ sdp }) => {
-      const pc = pcRef.current;
-      if (!pc || !sdp) return;
+    const onViewerLeft = ({ viewerClientId }) => {
+      if (!viewerClientId) return;
+      closeSinglePeer(viewerClientId);
+      updateConnectedCount();
+    };
+
+    const onAnswer = async ({ sdp, originClientId }) => {
+      if (!sdp || !originClientId) return;
+      const pc = pcsRef.current.get(originClientId);
+      if (!pc) return;
       try {
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-        await flushCandidates(pc);
+        const queue = pendingCandidatesByPeerRef.current.get(originClientId) || [];
+        pendingCandidatesByPeerRef.current.set(originClientId, []);
+        for (const candidate of queue) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(candidate));
+          } catch {
+            // Ignore stale candidate
+          }
+        }
       } catch {
-        setConnState('failed');
+        closeSinglePeer(originClientId);
+        updateConnectedCount();
       }
     };
 
-    const onIceCandidate = async ({ candidate }) => {
-      const pc = pcRef.current;
-      if (!pc || !candidate) return;
+    const onIceCandidate = async ({ candidate, originClientId }) => {
+      if (!candidate || !originClientId) return;
+      const pc = pcsRef.current.get(originClientId);
+      if (!pc) return;
       if (pc.remoteDescription) {
         try {
           await pc.addIceCandidate(new RTCIceCandidate(candidate));
@@ -185,29 +235,36 @@ export default function ScreenSharePlayer({
           // Ignore stale candidate
         }
       } else {
-        pendingCandidatesRef.current.push(candidate);
+        const list = pendingCandidatesByPeerRef.current.get(originClientId) || [];
+        list.push(candidate);
+        pendingCandidatesByPeerRef.current.set(originClientId, list);
       }
     };
 
     socket.on('screen:viewer-ready', onViewerReady);
+    socket.on('screen:viewer-left', onViewerLeft);
     socket.on('webrtc:answer', onAnswer);
     socket.on('webrtc:ice-candidate', onIceCandidate);
 
-    if (partnerConnected) {
-      createAndSendOffer();
+    // Proactively connect to every currently connected viewer in the room
+    const connectedOthers = otherParticipants.filter((p) => p.connected);
+    if (connectedOthers.length > 0) {
+      connectedOthers.forEach((p) => createOfferForViewer(p.id));
     } else {
       setConnState('waiting');
     }
 
     return () => {
       socket.off('screen:viewer-ready', onViewerReady);
+      socket.off('screen:viewer-left', onViewerLeft);
       socket.off('webrtc:answer', onAnswer);
       socket.off('webrtc:ice-candidate', onIceCandidate);
-      cleanupPeerConnection();
+      closeAllPresenterPeers();
     };
-  }, [isPresenter, localStream, socket, partnerConnected, cleanupPeerConnection, flushCandidates]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPresenter, localStream, socket, closeSinglePeer, closeAllPresenterPeers, updateConnectedCount]);
 
-  // Viewer side: listen for offer, attach remote stream with muted-autoplay fallback
+  // VIEWER SIDE: Targeted RTCPeerConnection to presenter
   useEffect(() => {
     if (isPresenter || !socket) return;
 
@@ -234,14 +291,15 @@ export default function ScreenSharePlayer({
       }
     };
 
-    const onOffer = async ({ sdp }) => {
+    const onOffer = async ({ sdp, originClientId }) => {
       if (!sdp) return;
-      cleanupPeerConnection();
+      closeViewerPc();
       setConnState('connecting');
 
       const pc = new RTCPeerConnection({ iceServers: buildIceServers() });
-      pcRef.current = pc;
+      viewerPcRef.current = pc;
       remoteStreamRef.current = new MediaStream();
+      const targetId = originClientId || presenterClientId;
 
       pc.ontrack = (event) => {
         const stream = event.streams?.[0] || remoteStreamRef.current;
@@ -259,7 +317,10 @@ export default function ScreenSharePlayer({
 
       pc.onicecandidate = (event) => {
         if (event.candidate) {
-          socket.emit('webrtc:ice-candidate', { candidate: event.candidate });
+          socket.emit('webrtc:ice-candidate', {
+            candidate: event.candidate,
+            targetClientId: targetId,
+          });
         }
       };
 
@@ -273,17 +334,27 @@ export default function ScreenSharePlayer({
 
       try {
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-        await flushCandidates(pc);
+        const queue = viewerPendingCandidatesRef.current.splice(0);
+        for (const candidate of queue) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(candidate));
+          } catch {
+            // Ignore stale candidate
+          }
+        }
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        socket.emit('webrtc:answer', { sdp: pc.localDescription });
+        socket.emit('webrtc:answer', {
+          sdp: pc.localDescription,
+          targetClientId: targetId,
+        });
       } catch {
         setConnState('failed');
       }
     };
 
     const onIceCandidate = async ({ candidate }) => {
-      const pc = pcRef.current;
+      const pc = viewerPcRef.current;
       if (!pc || !candidate) return;
       if (pc.remoteDescription) {
         try {
@@ -292,7 +363,7 @@ export default function ScreenSharePlayer({
           // Ignore stale candidate
         }
       } else {
-        pendingCandidatesRef.current.push(candidate);
+        viewerPendingCandidatesRef.current.push(candidate);
       }
     };
 
@@ -303,9 +374,9 @@ export default function ScreenSharePlayer({
     return () => {
       socket.off('webrtc:offer', onOffer);
       socket.off('webrtc:ice-candidate', onIceCandidate);
-      cleanupPeerConnection();
+      closeViewerPc();
     };
-  }, [isPresenter, socket, cleanupPeerConnection, flushCandidates]);
+  }, [isPresenter, socket, presenterClientId, closeViewerPc]);
 
   const handleToggleMute = () => {
     const v = videoRef.current;
@@ -383,13 +454,19 @@ export default function ScreenSharePlayer({
           </div>
 
           <div className="flex items-center gap-1.5">
-            {connState === 'connected' ? (
+            {isPresenter ? (
+              connectedViewerCount > 0 ? (
+                <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                  {connectedViewerCount} viewer{connectedViewerCount > 1 ? 's' : ''} live
+                </span>
+              ) : (
+                <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                  Waiting for viewers
+                </span>
+              )
+            ) : connState === 'connected' ? (
               <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                 P2P Connected
-              </span>
-            ) : connState === 'waiting' ? (
-              <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
-                Waiting for Partner
               </span>
             ) : connState === 'failed' ? (
               <button
@@ -543,14 +620,23 @@ export default function ScreenSharePlayer({
         </div>
       </div>
 
-      {/* Helpful audio tip for presenter */}
       {isPresenter && !hasAudioTrack && (
         <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-950/35 px-3.5 py-2.5 text-xs text-amber-100">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
           <span>
-            <strong>No audio track detected!</strong> To share movie sound with your partner, click{' '}
+            <strong>No audio track detected!</strong> To share movie sound with your viewers, click{' '}
             <em>Stop Sharing</em>, share a <strong>Chrome/Edge browser tab</strong>, and turn ON{' '}
             <strong>&ldquo;Share tab audio&rdquo;</strong>.
+          </span>
+        </div>
+      )}
+
+      {isPresenter && otherParticipants.length >= 5 && (
+        <div className="flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 text-[11px] text-zinc-400">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+          <span>
+            Multi-viewer P2P screen share works best for up to ~4–5 viewers on strong Wi-Fi. For
+            larger rooms, <strong>URL Sync Mode</strong> gives everyone crisp HD with zero lag.
           </span>
         </div>
       )}

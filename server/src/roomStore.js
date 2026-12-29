@@ -1,7 +1,15 @@
 import crypto from 'node:crypto';
 
 export const ROOM_CODE_REGEX = /^\d{6}$/;
-export const MAX_USERS_PER_ROOM = 2;
+export const MIN_USERS_PER_ROOM = 2;
+export const MAX_USERS_ALLOWED = 10;
+export const DEFAULT_MAX_USERS = 2;
+
+export function clampMaxUsers(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_MAX_USERS;
+  return Math.min(MAX_USERS_ALLOWED, Math.max(MIN_USERS_PER_ROOM, Math.round(num)));
+}
 
 const ROOM_IDLE_TTL_MS = Number(process.env.ROOM_IDLE_TTL_MS) || 6 * 60 * 60 * 1000;
 const DISCONNECT_GRACE_MS = Number(process.env.DISCONNECT_GRACE_MS) || 45 * 1000;
@@ -26,7 +34,7 @@ class RoomStore {
     throw new Error('Unable to generate a unique room code. Please try again.');
   }
 
-  createRoom({ hostName = 'Host', hostClientId }) {
+  createRoom({ hostName = 'Host', hostClientId, maxUsers = DEFAULT_MAX_USERS, approvalRequired = false }) {
     const code = this.generateUniqueCode();
     const now = Date.now();
     const room = {
@@ -34,6 +42,13 @@ class RoomStore {
       createdAt: now,
       lastActivityAt: now,
       hostClientId,
+      maxUsers: clampMaxUsers(maxUsers),
+      locked: false,
+      approvalRequired: Boolean(approvalRequired),
+      /** @type {Set<string>} clientIds kicked/banned from this room */
+      bannedClientIds: new Set(),
+      /** @type {Map<string, object>} waiting lobby requests keyed by clientId */
+      pendingRequests: new Map(),
       /** @type {Map<string, object>} keyed by clientId */
       participants: new Map(),
       media: null,
@@ -94,23 +109,93 @@ class RoomStore {
 
   canJoin(room, clientId) {
     this.pruneDisconnectedSeats(room);
+    if (clientId && room.bannedClientIds.has(clientId)) {
+      return {
+        ok: false,
+        reason: 'ROOM_BANNED',
+        message: 'You were removed from this room by the host and cannot rejoin.',
+      };
+    }
     if (clientId && room.participants.has(clientId)) {
       return { ok: true, isRejoin: true };
     }
-    if (room.participants.size >= MAX_USERS_PER_ROOM) {
+    if (room.locked && clientId !== room.hostClientId) {
+      return {
+        ok: false,
+        reason: 'ROOM_LOCKED',
+        message: 'This room is currently locked by the host. Ask them to unlock it to join.',
+      };
+    }
+    if (room.participants.size >= room.maxUsers) {
       return {
         ok: false,
         reason: 'ROOM_FULL',
-        message: 'This private room is full. CineSync allows a maximum of 2 viewers per room.',
+        message: `This private room is full (${room.maxUsers}/${room.maxUsers} viewers).`,
       };
     }
-    return { ok: true, isRejoin: false };
+    const needsApproval =
+      room.approvalRequired &&
+      clientId !== room.hostClientId &&
+      room.participants.size > 0;
+    return { ok: true, isRejoin: false, needsApproval };
+  }
+
+  addPendingRequest(room, { clientId, socketId, name }) {
+    const now = Date.now();
+    const req = {
+      clientId,
+      socketId,
+      name: sanitizeName(name) || 'Guest',
+      requestedAt: now,
+    };
+    room.pendingRequests.set(clientId, req);
+    room.lastActivityAt = now;
+    return req;
+  }
+
+  removePendingRequest(room, clientId) {
+    return room.pendingRequests.delete(clientId);
+  }
+
+  removePendingBySocket(code, socketId) {
+    const room = this.getRoom(code);
+    if (!room) return null;
+    for (const [clientId, req] of room.pendingRequests.entries()) {
+      if (req.socketId === socketId) {
+        room.pendingRequests.delete(clientId);
+        return { room, request: req };
+      }
+    }
+    return null;
+  }
+
+  serializePending(room) {
+    return Array.from(room.pendingRequests.values()).map((r) => ({
+      id: r.clientId,
+      name: r.name,
+      requestedAt: r.requestedAt,
+    }));
+  }
+
+  banAndRemoveParticipant(room, targetClientId) {
+    const participant = room.participants.get(targetClientId);
+    room.pendingRequests.delete(targetClientId);
+    room.bannedClientIds.add(targetClientId);
+    if (participant) {
+      room.participants.delete(targetClientId);
+    }
+    room.lastActivityAt = Date.now();
+    return participant || null;
   }
 
   joinParticipant(room, { clientId, socketId, name }) {
     const now = Date.now();
     this.pruneDisconnectedSeats(room, now);
     room.lastActivityAt = now;
+
+    if (room.bannedClientIds.has(clientId)) {
+      return null;
+    }
 
     const existing = room.participants.get(clientId);
     if (existing) {
@@ -119,10 +204,11 @@ class RoomStore {
       existing.disconnectedAt = null;
       existing.lastSeenAt = now;
       if (name) existing.name = sanitizeName(name);
+      room.pendingRequests.delete(clientId);
       return { participant: existing, isRejoin: true, isNewUser: false };
     }
 
-    if (room.participants.size >= MAX_USERS_PER_ROOM) {
+    if (room.participants.size >= room.maxUsers) {
       return null;
     }
 
@@ -143,6 +229,7 @@ class RoomStore {
     };
 
     room.participants.set(clientId, participant);
+    room.pendingRequests.delete(clientId);
     return { participant, isRejoin: false, isNewUser: true };
   }
 
@@ -322,11 +409,16 @@ class RoomStore {
       reconnecting: !p.connected && Boolean(p.disconnectedAt),
     }));
 
+    const isHostViewer = room.hostClientId === viewerClientId;
+
     return {
       code: room.code,
       createdAt: room.createdAt,
-      maxUsers: MAX_USERS_PER_ROOM,
+      maxUsers: room.maxUsers,
+      locked: room.locked,
+      approvalRequired: room.approvalRequired,
       participants,
+      pendingRequests: isHostViewer ? this.serializePending(room) : [],
       media: room.media,
       playback: this.getComputedPlayback(room),
       screenShare: room.screenShare,
