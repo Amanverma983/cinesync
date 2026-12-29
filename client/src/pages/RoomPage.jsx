@@ -7,6 +7,8 @@ import {
   Loader2,
   LogOut,
   MessageSquare,
+  MonitorUp,
+  MonitorX,
   RefreshCw,
   Send,
   Trash2,
@@ -17,6 +19,7 @@ import {
 } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo.jsx';
 import UniversalPlayer from '../components/UniversalPlayer.jsx';
+import ScreenSharePlayer from '../components/ScreenSharePlayer.jsx';
 import MediaModal from '../components/MediaModal.jsx';
 import {
   REACTION_EMOJIS,
@@ -42,6 +45,14 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
   const [participants, setParticipants] = useState([]);
   const [media, setMedia] = useState(null);
   const [remoteCommand, setRemoteCommand] = useState(null);
+  const [screenShare, setScreenShare] = useState({
+    active: false,
+    hostClientId: null,
+    hostName: null,
+    startedAt: null,
+  });
+  const [localScreenStream, setLocalScreenStream] = useState(null);
+  const localScreenStreamRef = useRef(null);
   const [messages, setMessages] = useState([]);
   const [activity, setActivity] = useState([]);
   const [reactions, setReactions] = useState([]);
@@ -95,6 +106,14 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
         const room = res.room;
         setParticipants(room.participants || []);
         setMedia(room.media || null);
+        setScreenShare(
+          room.screenShare || {
+            active: false,
+            hostClientId: null,
+            hostName: null,
+            startedAt: null,
+          }
+        );
         setMessages(room.messages || []);
         setActivity(room.activity || []);
         if (room.playback) {
@@ -207,6 +226,25 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
       }, 2100);
     });
 
+    socket.on('screen:started', (state) => {
+      if (!state) return;
+      setScreenShare(state);
+      if (state.hostClientId !== clientId) {
+        notify?.(`${state.hostName || 'Partner'} started live screen share`, 'info');
+      }
+    });
+
+    socket.on('screen:stopped', (state) => {
+      setScreenShare(
+        state || { active: false, hostClientId: null, hostName: null, startedAt: null }
+      );
+      if (localScreenStreamRef.current) {
+        localScreenStreamRef.current.getTracks().forEach((t) => t.stop());
+        localScreenStreamRef.current = null;
+        setLocalScreenStream(null);
+      }
+    });
+
     // Periodic RTT + clock drift calibration
     const pingInterval = setInterval(() => {
       if (!socket.connected) return;
@@ -240,6 +278,10 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
     return () => {
       clearInterval(pingInterval);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (localScreenStreamRef.current) {
+        localScreenStreamRef.current.getTracks().forEach((t) => t.stop());
+        localScreenStreamRef.current = null;
+      }
       socket.disconnect();
       socketRef.current = null;
     };
@@ -381,7 +423,85 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
     socketRef.current?.emit('reaction:send', { emoji });
   };
 
+  const stopScreenShare = useCallback(() => {
+    if (localScreenStreamRef.current) {
+      localScreenStreamRef.current.getTracks().forEach((t) => t.stop());
+      localScreenStreamRef.current = null;
+    }
+    setLocalScreenStream(null);
+    setScreenShare({ active: false, hostClientId: null, hostName: null, startedAt: null });
+    socketRef.current?.emit('screen:stop');
+  }, []);
+
+  const startScreenShare = useCallback(async () => {
+    const socket = socketRef.current;
+    if (!socket?.connected) {
+      notify?.('Wait until connected to start sharing.', 'error');
+      return;
+    }
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+      notify?.(
+        'Screen share with audio is supported on Desktop Chrome/Edge. On phones, use URL Sync Mode.',
+        'error'
+      );
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          frameRate: { ideal: 30, max: 30 },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: 2,
+          sampleRate: 48000,
+        },
+      });
+
+      const [videoTrack] = stream.getVideoTracks();
+      if (videoTrack) {
+        videoTrack.onended = () => {
+          stopScreenShare();
+        };
+      }
+
+      localScreenStreamRef.current = stream;
+      setLocalScreenStream(stream);
+
+      socket.emit('screen:start', (res) => {
+        if (res?.ok && res.screenShare) {
+          setScreenShare(res.screenShare);
+          const hasAudio = stream.getAudioTracks().length > 0;
+          notify?.(
+            hasAudio
+              ? 'Live screen + audio sharing started!'
+              : 'Screen shared without audio — check "Share tab audio" for movie sound.',
+            hasAudio ? 'success' : 'info'
+          );
+        } else {
+          stopScreenShare();
+          notify?.(res?.error || 'Could not start screen share.', 'error');
+        }
+      });
+    } catch (err) {
+      if (err?.name !== 'NotAllowedError' && err?.name !== 'AbortError') {
+        notify?.('Could not capture your screen. Please try Chrome or Edge on desktop.', 'error');
+      }
+    }
+  }, [notify, stopScreenShare]);
+
   const handleLeave = () => {
+    if (localScreenStreamRef.current) {
+      localScreenStreamRef.current.getTracks().forEach((t) => t.stop());
+      localScreenStreamRef.current = null;
+      setLocalScreenStream(null);
+    }
     const socket = socketRef.current;
     if (socket?.connected) {
       socket.emit('room:leave', () => {
@@ -560,7 +680,31 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                 )}
                 {quickUrl.trim() ? 'Load URL' : 'Browse / Paste'}
               </button>
-              {media && (
+
+              {screenShare.active && screenShare.hostClientId === clientId ? (
+                <button
+                  type="button"
+                  onClick={stopScreenShare}
+                  title="Stop live screen share"
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-red-400/40 bg-red-600 px-3 text-xs font-semibold text-white shadow-red-sm transition hover:brightness-110"
+                >
+                  <MonitorX className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Stop Share</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startScreenShare}
+                  disabled={screenShare.active && screenShare.hostClientId !== clientId}
+                  title="Share live screen & tab audio (WebRTC)"
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.06] px-3 text-xs font-semibold text-zinc-100 transition hover:border-cinema-red/50 hover:bg-cinema-red/15 disabled:opacity-45"
+                >
+                  <MonitorUp className="h-3.5 w-3.5 text-cinema-red" />
+                  <span className="hidden sm:inline">Share Screen</span>
+                </button>
+              )}
+
+              {media && !screenShare.active && (
                 <button
                   type="button"
                   onClick={handleClearMedia}
@@ -573,17 +717,29 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
             </div>
           </form>
 
-          {/* Video Stage */}
-          <UniversalPlayer
-            media={media}
-            remoteCommand={remoteCommand}
-            onUserAction={handleUserAction}
-            onHeartbeat={handleHeartbeat}
-            onRequestSync={handleRequestSync}
-            onOpenMediaModal={() => setMediaModalOpen(true)}
-            getExpectedTime={getExpectedTime}
-            reactions={reactions}
-          />
+          {/* Video Stage: Live WebRTC Screen Share OR Universal Synced Player */}
+          {screenShare.active ? (
+            <ScreenSharePlayer
+              socket={socketRef.current}
+              isPresenter={screenShare.hostClientId === clientId && Boolean(localScreenStream)}
+              localStream={localScreenStream}
+              presenterName={screenShare.hostName}
+              partnerConnected={Boolean(partner?.connected)}
+              onStopSharing={stopScreenShare}
+              reactions={reactions}
+            />
+          ) : (
+            <UniversalPlayer
+              media={media}
+              remoteCommand={remoteCommand}
+              onUserAction={handleUserAction}
+              onHeartbeat={handleHeartbeat}
+              onRequestSync={handleRequestSync}
+              onOpenMediaModal={() => setMediaModalOpen(true)}
+              getExpectedTime={getExpectedTime}
+              reactions={reactions}
+            />
+          )}
 
           {/* Player Footer Strip: Sync Status & Quick Reactions */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-cinema-surface/70 px-4 py-2.5">

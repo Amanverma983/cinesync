@@ -53,6 +53,7 @@ export default function UniversalPlayer({
   const [mediaError, setMediaError] = useState(null);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [autoMutedForSync, setAutoMutedForSync] = useState(false);
+  const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [showRateMenu, setShowRateMenu] = useState(false);
   const [embedNoticeDismissed, setEmbedNoticeDismissed] = useState(false);
 
@@ -197,6 +198,8 @@ export default function UniversalPlayer({
     if (!video || mediaError) return;
     revealControls();
     setAutoplayBlocked(false);
+    setAudioUnlocked(true);
+    setAutoMutedForSync(false);
 
     suppressUntilRef.current = Date.now() + 350;
     if (video.paused || video.ended) {
@@ -221,6 +224,48 @@ export default function UniversalPlayer({
       });
     }
   }, [mediaError, onUserAction, revealControls]);
+
+  const unlockAudioAndSync = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video) return;
+    setAudioUnlocked(true);
+    setAutoplayBlocked(false);
+    setAutoMutedForSync(false);
+    video.muted = false;
+    if (video.volume === 0) video.volume = 1;
+    setVolume(video.volume);
+    setIsMuted(false);
+
+    const latestPlayback = remoteCommand?.playback;
+    if (latestPlayback?.isPlaying) {
+      suppressUntilRef.current = Date.now() + 1000;
+      const target = getExpectedTime(latestPlayback);
+      if (Number.isFinite(target) && Math.abs(video.currentTime - target) > 0.65) {
+        try {
+          video.currentTime = target;
+          setCurrentTime(target);
+        } catch {
+          // ignore if metadata pending
+        }
+      }
+      try {
+        await video.play();
+      } catch {
+        // Fallback if still restricted
+      }
+      onRequestSync?.();
+    } else {
+      // Prime HTML5 video element with a user gesture so future remote plays include full sound!
+      suppressUntilRef.current = Date.now() + 700;
+      try {
+        await video.play();
+        video.pause();
+      } catch {
+        // ignore
+      }
+      onRequestSync?.();
+    }
+  }, [remoteCommand, getExpectedTime, onRequestSync]);
 
   const seekBy = useCallback(
     (delta) => {
@@ -697,24 +742,23 @@ export default function UniversalPlayer({
       {autoMutedForSync && isMuted && !autoplayBlocked && !mediaError && (
         <button
           type="button"
-          onClick={() => {
-            const v = videoRef.current;
-            if (v) {
-              v.muted = false;
-              if (v.volume === 0) v.volume = 1;
-              setVolume(v.volume);
-              setIsMuted(false);
-              setAutoMutedForSync(false);
-              if (v.paused) {
-                suppressUntilRef.current = Date.now() + 600;
-                v.play().catch(() => {});
-              }
-            }
-          }}
+          onClick={unlockAudioAndSync}
           className="absolute right-3 top-12 z-30 inline-flex items-center gap-1.5 rounded-full border border-red-400/40 bg-cinema-red/95 px-3.5 py-2 text-xs font-semibold text-white shadow-red-glow backdrop-blur-md transition hover:scale-105 active:scale-95 sm:right-4 sm:top-4"
         >
           <VolumeX className="h-4 w-4" />
           Tap for Sound
+        </button>
+      )}
+
+      {/* 1-Tap Sound Unlock Pill for Mobile Browsers (before first interaction) */}
+      {!audioUnlocked && !autoMutedForSync && !autoplayBlocked && !mediaError && !isPlaying && (
+        <button
+          type="button"
+          onClick={unlockAudioAndSync}
+          className="absolute right-3 top-12 z-30 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-3.5 py-2 text-[11px] font-semibold text-white shadow-lg backdrop-blur-md transition hover:border-cinema-red/60 hover:bg-cinema-red/90 active:scale-95 sm:right-4 sm:top-12"
+        >
+          <Volume2 className="h-3.5 w-3.5 text-cinema-red" />
+          Start with Sound Sync
         </button>
       )}
 

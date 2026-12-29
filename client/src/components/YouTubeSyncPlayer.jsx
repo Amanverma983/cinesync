@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ExternalLink, Loader2, VolumeX } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Loader2, Volume2, VolumeX } from 'lucide-react';
 
 let youtubeApiPromise = null;
 
@@ -59,6 +59,7 @@ export default function YouTubeSyncPlayer({
   const [embedError, setEmbedError] = useState(null);
   const [needsTapToPlay, setNeedsTapToPlay] = useState(false);
   const [autoMutedForSync, setAutoMutedForSync] = useState(false);
+  const [audioUnlocked, setAudioUnlocked] = useState(false);
 
   useEffect(() => {
     latestRemoteCommandRef.current = remoteCommand;
@@ -105,6 +106,7 @@ export default function YouTubeSyncPlayer({
     setEmbedError(null);
     setNeedsTapToPlay(false);
     setAutoMutedForSync(false);
+    setAudioUnlocked(false);
     isReadyRef.current = false;
 
     const mountNode = document.createElement('div');
@@ -166,6 +168,7 @@ export default function YouTubeSyncPlayer({
 
               if (event.data === window.YT.PlayerState.PLAYING) {
                 setNeedsTapToPlay(false);
+                setAudioUnlocked(true);
                 onUserAction?.({
                   action: 'play',
                   currentTime,
@@ -330,6 +333,33 @@ export default function YouTubeSyncPlayer({
         </div>
       )}
 
+      {!audioUnlocked && !autoMutedForSync && !needsTapToPlay && ready && (
+        <button
+          type="button"
+          onClick={() => {
+            suppressUntilRef.current = Date.now() + 900;
+            playerRef.current?.unMute?.();
+            playerRef.current?.setVolume?.(100);
+            setAudioUnlocked(true);
+            const latest = latestRemoteCommandRef.current?.playback;
+            if (latest?.isPlaying) {
+              playerRef.current?.playVideo?.();
+            } else {
+              playerRef.current?.playVideo?.();
+              setTimeout(() => {
+                if (!latestRemoteCommandRef.current?.playback?.isPlaying) {
+                  playerRef.current?.pauseVideo?.();
+                }
+              }, 150);
+            }
+          }}
+          className="absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-3.5 py-2 text-[11px] font-semibold text-white shadow-lg backdrop-blur-md transition hover:border-cinema-red/60 hover:bg-cinema-red/90 active:scale-95"
+        >
+          <Volume2 className="h-3.5 w-3.5 text-cinema-red" />
+          Start with Sound Sync
+        </button>
+      )}
+
       {autoMutedForSync && !needsTapToPlay && (
         <button
           type="button"
@@ -339,6 +369,7 @@ export default function YouTubeSyncPlayer({
             playerRef.current?.setVolume?.(100);
             playerRef.current?.playVideo?.();
             setAutoMutedForSync(false);
+            setAudioUnlocked(true);
           }}
           className="absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-red-400/40 bg-cinema-red/95 px-3.5 py-2 text-xs font-semibold text-white shadow-red-glow backdrop-blur-md transition hover:scale-105 active:scale-95"
         >

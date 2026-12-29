@@ -492,6 +492,82 @@ io.on('connection', (socket) => {
     });
   });
 
+  // Live WebRTC Screen Share (+ Tab Audio) signaling
+  socket.on('screen:start', (callback = () => {}) => {
+    const ctx = getValidatedRoomMembership(socket);
+    if (!ctx) return callback({ ok: false, error: 'Not in an active room.' });
+
+    const shareState = roomStore.setScreenShare(ctx.room, {
+      active: true,
+      hostClientId: ctx.participant.clientId,
+      hostName: ctx.participant.name,
+    });
+    const activity = roomStore.addActivity(ctx.room, {
+      type: 'screen',
+      text: `${ctx.participant.name} started live screen share`,
+    });
+
+    io.to(ctx.room.code).emit('screen:started', shareState);
+    io.to(ctx.room.code).emit('room:activity', activity);
+    callback({ ok: true, screenShare: shareState });
+  });
+
+  socket.on('screen:stop', (callback = () => {}) => {
+    const ctx = getValidatedRoomMembership(socket);
+    if (!ctx) return callback({ ok: false });
+
+    if (
+      ctx.room.screenShare?.active &&
+      ctx.room.screenShare.hostClientId === ctx.participant.clientId
+    ) {
+      const shareState = roomStore.setScreenShare(ctx.room, { active: false });
+      const activity = roomStore.addActivity(ctx.room, {
+        type: 'screen',
+        text: `${ctx.participant.name} stopped screen share`,
+      });
+      io.to(ctx.room.code).emit('screen:stopped', shareState);
+      io.to(ctx.room.code).emit('room:activity', activity);
+    }
+    callback({ ok: true });
+  });
+
+  // Viewer notifies presenter that its RTCPeerConnection is ready to receive an SDP offer
+  socket.on('screen:ready', () => {
+    const ctx = getValidatedRoomMembership(socket);
+    if (!ctx) return;
+    if (!ctx.room.screenShare?.active) return;
+    socket.to(ctx.room.code).emit('screen:viewer-ready', {
+      viewerClientId: ctx.participant.clientId,
+    });
+  });
+
+  socket.on('webrtc:offer', (payload = {}) => {
+    const ctx = getValidatedRoomMembership(socket);
+    if (!ctx || !payload?.sdp) return;
+    socket.to(ctx.room.code).emit('webrtc:offer', {
+      sdp: payload.sdp,
+      originClientId: ctx.participant.clientId,
+    });
+  });
+
+  socket.on('webrtc:answer', (payload = {}) => {
+    const ctx = getValidatedRoomMembership(socket);
+    if (!ctx || !payload?.sdp) return;
+    socket.to(ctx.room.code).emit('webrtc:answer', {
+      sdp: payload.sdp,
+      originClientId: ctx.participant.clientId,
+    });
+  });
+
+  socket.on('webrtc:ice-candidate', (payload = {}) => {
+    const ctx = getValidatedRoomMembership(socket);
+    if (!ctx || !payload?.candidate) return;
+    socket.to(ctx.room.code).emit('webrtc:ice-candidate', {
+      candidate: payload.candidate,
+      originClientId: ctx.participant.clientId,
+    });
+  });
+
   // Explicit leave frees the seat immediately
   socket.on('room:leave', (callback = () => {}) => {
     const { roomCode, clientId } = socket.data || {};
@@ -500,6 +576,10 @@ io.on('connection', (socket) => {
       socket.leave(roomCode);
       socket.data.roomCode = null;
       if (left && !left.destroyed) {
+        if (left.room.screenShare?.active && left.room.screenShare.hostClientId === clientId) {
+          const stopped = roomStore.setScreenShare(left.room, { active: false });
+          io.to(roomCode).emit('screen:stopped', stopped);
+        }
         const activity = roomStore.addActivity(left.room, {
           type: 'leave',
           text: `${left.participant.name} left the room`,
@@ -518,6 +598,14 @@ io.on('connection', (socket) => {
 
     const info = roomStore.markDisconnected(roomCode, socket.id);
     if (!info) return;
+
+    if (
+      info.room.screenShare?.active &&
+      info.room.screenShare.hostClientId === info.participant.clientId
+    ) {
+      const stopped = roomStore.setScreenShare(info.room, { active: false });
+      io.to(roomCode).emit('screen:stopped', stopped);
+    }
 
     const activity = roomStore.addActivity(info.room, {
       type: 'disconnect',

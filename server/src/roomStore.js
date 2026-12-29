@@ -45,6 +45,12 @@ class RoomStore {
         version: 0,
         updatedBy: null,
       },
+      screenShare: {
+        active: false,
+        hostClientId: null,
+        hostName: null,
+        startedAt: null,
+      },
       messages: [],
       activity: [
         {
@@ -285,6 +291,25 @@ class RoomStore {
     return message;
   }
 
+  setScreenShare(room, { active, hostClientId = null, hostName = null }) {
+    const now = Date.now();
+    room.screenShare = active
+      ? {
+          active: true,
+          hostClientId,
+          hostName: sanitizeName(hostName) || 'Host',
+          startedAt: now,
+        }
+      : {
+          active: false,
+          hostClientId: null,
+          hostName: null,
+          startedAt: null,
+        };
+    room.lastActivityAt = now;
+    return room.screenShare;
+  }
+
   serializeRoom(room, viewerClientId) {
     this.pruneDisconnectedSeats(room);
     const participants = Array.from(room.participants.values()).map((p) => ({
@@ -304,6 +329,7 @@ class RoomStore {
       participants,
       media: room.media,
       playback: this.getComputedPlayback(room),
+      screenShare: room.screenShare,
       messages: room.messages.slice(-50),
       activity: room.activity.slice(-20),
     };
