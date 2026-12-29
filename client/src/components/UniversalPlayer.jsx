@@ -38,6 +38,7 @@ export default function UniversalPlayer({
   const lastCommandIdRef = useRef(null);
   const lastHeartbeatRef = useRef(0);
   const seekingRef = useRef(false);
+  const pendingPlaybackRef = useRef(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -51,12 +52,14 @@ export default function UniversalPlayer({
   const [showControls, setShowControls] = useState(true);
   const [mediaError, setMediaError] = useState(null);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [autoMutedForSync, setAutoMutedForSync] = useState(false);
   const [showRateMenu, setShowRateMenu] = useState(false);
   const [embedNoticeDismissed, setEmbedNoticeDismissed] = useState(false);
 
   useEffect(() => {
     setMediaError(null);
     setAutoplayBlocked(false);
+    setAutoMutedForSync(false);
     setCurrentTime(0);
     setDuration(0);
     setBufferedEnd(0);
@@ -64,6 +67,7 @@ export default function UniversalPlayer({
     setIsBuffering(false);
     setEmbedNoticeDismissed(false);
     lastCommandIdRef.current = null;
+    pendingPlaybackRef.current = null;
   }, [media?.sourceUrl]);
 
   // Fullscreen change listener
@@ -128,7 +132,7 @@ export default function UniversalPlayer({
         return;
       }
 
-      suppressUntilRef.current = Date.now() + 750;
+      suppressUntilRef.current = Date.now() + 1200;
 
       if (
         typeof playback.playbackRate === 'number' &&
@@ -138,12 +142,15 @@ export default function UniversalPlayer({
         setPlaybackRate(playback.playbackRate);
       }
 
-      if (drift > 0.65 || mode === 'initial') {
+      if (video.readyState < 1) {
+        // Metadata not loaded yet on mobile network — queue and apply in onLoadedMetadata
+        pendingPlaybackRef.current = playback;
+      } else if (drift > 0.65 || mode === 'initial') {
         try {
           video.currentTime = clampedTarget;
           setCurrentTime(clampedTarget);
         } catch {
-          // Will re-sync once loadedmetadata fires
+          pendingPlaybackRef.current = playback;
         }
       }
 
@@ -152,8 +159,19 @@ export default function UniversalPlayer({
           await video.play();
           setAutoplayBlocked(false);
         } catch {
-          // Browser blocked autoplay until user interacts
-          setAutoplayBlocked(true);
+          // Mobile browsers (iOS Safari / Android Chrome) block unmuted autoplay until first tap.
+          // Fall back to muted autoplay so the video STILL starts playing in sync automatically!
+          try {
+            video.muted = true;
+            setIsMuted(true);
+            suppressUntilRef.current = Date.now() + 1200;
+            await video.play();
+            setAutoplayBlocked(false);
+            setAutoMutedForSync(true);
+          } catch {
+            // Even muted autoplay blocked (e.g. Low Power Mode) — show one-tap sync button
+            setAutoplayBlocked(true);
+          }
         }
       } else {
         setAutoplayBlocked(false);
@@ -531,7 +549,11 @@ export default function UniversalPlayer({
           const v = e.currentTarget;
           setDuration(v.duration || 0);
           setMediaError(null);
-          if (remoteCommand?.playback) {
+          const pending = pendingPlaybackRef.current;
+          pendingPlaybackRef.current = null;
+          if (pending) {
+            applyPlaybackToVideo(pending, 'initial');
+          } else if (remoteCommand?.playback) {
             applyPlaybackToVideo(remoteCommand.playback, 'initial');
           } else {
             onRequestSync?.();
@@ -640,21 +662,23 @@ export default function UniversalPlayer({
         <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/70 px-6 text-center backdrop-blur-sm">
           <p className="font-display text-lg font-bold text-white">Playback is Ready to Sync</p>
           <p className="mt-1.5 max-w-sm text-xs text-zinc-300">
-            Your browser paused autoplay until you tap once. Tap below to jump into sync with your
+            Your phone blocked autoplay (e.g. Low Power Mode). Tap once to jump into sync with your
             partner.
           </p>
           <button
             type="button"
             onClick={async () => {
               setAutoplayBlocked(false);
+              setAutoMutedForSync(false);
               onRequestSync?.();
               const v = videoRef.current;
               if (v) {
                 try {
-                  suppressUntilRef.current = Date.now() + 600;
+                  v.muted = false;
+                  setIsMuted(false);
+                  suppressUntilRef.current = Date.now() + 800;
                   await v.play();
                 } catch {
-                  // Fallback mute play if browser insists
                   v.muted = true;
                   setIsMuted(true);
                   await v.play().catch(() => {});
@@ -667,6 +691,31 @@ export default function UniversalPlayer({
             Tap to Sync & Play
           </button>
         </div>
+      )}
+
+      {/* Non-blocking pill when mobile browser forced muted autoplay */}
+      {autoMutedForSync && isMuted && !autoplayBlocked && !mediaError && (
+        <button
+          type="button"
+          onClick={() => {
+            const v = videoRef.current;
+            if (v) {
+              v.muted = false;
+              if (v.volume === 0) v.volume = 1;
+              setVolume(v.volume);
+              setIsMuted(false);
+              setAutoMutedForSync(false);
+              if (v.paused) {
+                suppressUntilRef.current = Date.now() + 600;
+                v.play().catch(() => {});
+              }
+            }
+          }}
+          className="absolute right-3 top-12 z-30 inline-flex items-center gap-1.5 rounded-full border border-red-400/40 bg-cinema-red/95 px-3.5 py-2 text-xs font-semibold text-white shadow-red-glow backdrop-blur-md transition hover:scale-105 active:scale-95 sm:right-4 sm:top-4"
+        >
+          <VolumeX className="h-4 w-4" />
+          Tap for Sound
+        </button>
       )}
 
       {/* Playback Error Overlay */}

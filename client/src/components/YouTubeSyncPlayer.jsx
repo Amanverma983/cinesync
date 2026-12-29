@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ExternalLink, Loader2 } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Loader2, VolumeX } from 'lucide-react';
 
 let youtubeApiPromise = null;
 
@@ -52,11 +52,51 @@ export default function YouTubeSyncPlayer({
   const suppressUntilRef = useRef(0);
   const lastTimeRef = useRef(0);
   const lastCommandIdRef = useRef(null);
+  const latestRemoteCommandRef = useRef(remoteCommand);
   const isReadyRef = useRef(false);
 
   const [ready, setReady] = useState(false);
   const [embedError, setEmbedError] = useState(null);
   const [needsTapToPlay, setNeedsTapToPlay] = useState(false);
+  const [autoMutedForSync, setAutoMutedForSync] = useState(false);
+
+  useEffect(() => {
+    latestRemoteCommandRef.current = remoteCommand;
+  }, [remoteCommand]);
+
+  const tryAutoplayWithMutedFallback = (player) => {
+    suppressUntilRef.current = Date.now() + 1200;
+    player.playVideo();
+
+    setTimeout(() => {
+      if (!isReadyRef.current || !playerRef.current) return;
+      const st = playerRef.current.getPlayerState?.();
+      if (st === window.YT?.PlayerState?.PLAYING || st === window.YT?.PlayerState?.BUFFERING) {
+        setNeedsTapToPlay(false);
+        return;
+      }
+      // Mobile browsers block unmuted autoplay — retry muted so video still starts playing!
+      try {
+        suppressUntilRef.current = Date.now() + 1200;
+        playerRef.current.mute?.();
+        playerRef.current.playVideo?.();
+        setAutoMutedForSync(true);
+      } catch {
+        setNeedsTapToPlay(true);
+        return;
+      }
+
+      setTimeout(() => {
+        if (!isReadyRef.current || !playerRef.current) return;
+        const st2 = playerRef.current.getPlayerState?.();
+        if (st2 !== window.YT?.PlayerState?.PLAYING && st2 !== window.YT?.PlayerState?.BUFFERING) {
+          setNeedsTapToPlay(true);
+        } else {
+          setNeedsTapToPlay(false);
+        }
+      }, 650);
+    }, 650);
+  };
 
   // Initialize YouTube player
   useEffect(() => {
@@ -64,6 +104,7 @@ export default function YouTubeSyncPlayer({
     setReady(false);
     setEmbedError(null);
     setNeedsTapToPlay(false);
+    setAutoMutedForSync(false);
     isReadyRef.current = false;
 
     const mountNode = document.createElement('div');
@@ -101,16 +142,16 @@ export default function YouTubeSyncPlayer({
                   'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
               }
 
-              // Apply current room playback on join/mount
-              const initial = remoteCommand?.playback;
+              // Apply latest room playback on join/mount
+              const initial = latestRemoteCommandRef.current?.playback;
               if (initial) {
                 const target = getExpectedTime(initial);
-                suppressUntilRef.current = Date.now() + 900;
+                suppressUntilRef.current = Date.now() + 1200;
                 if (target > 1) {
                   player.seekTo(target, true);
                 }
                 if (initial.isPlaying) {
-                  player.playVideo();
+                  tryAutoplayWithMutedFallback(player);
                 } else {
                   player.pauseVideo();
                 }
@@ -216,15 +257,7 @@ export default function YouTubeSyncPlayer({
     }
 
     if (playback.isPlaying) {
-      player.playVideo();
-      // Check shortly if browser blocked autoplay
-      setTimeout(() => {
-        if (!isReadyRef.current || !playerRef.current) return;
-        const st = playerRef.current.getPlayerState?.();
-        if (st !== window.YT?.PlayerState?.PLAYING && st !== window.YT?.PlayerState?.BUFFERING) {
-          setNeedsTapToPlay(true);
-        }
-      }, 700);
+      tryAutoplayWithMutedFallback(player);
     } else {
       setNeedsTapToPlay(false);
       player.pauseVideo();
@@ -297,13 +330,33 @@ export default function YouTubeSyncPlayer({
         </div>
       )}
 
-      {needsTapToPlay && (
+      {autoMutedForSync && !needsTapToPlay && (
         <button
           type="button"
           onClick={() => {
             suppressUntilRef.current = Date.now() + 700;
+            playerRef.current?.unMute?.();
+            playerRef.current?.setVolume?.(100);
+            playerRef.current?.playVideo?.();
+            setAutoMutedForSync(false);
+          }}
+          className="absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-red-400/40 bg-cinema-red/95 px-3.5 py-2 text-xs font-semibold text-white shadow-red-glow backdrop-blur-md transition hover:scale-105 active:scale-95"
+        >
+          <VolumeX className="h-4 w-4" />
+          Tap for Sound
+        </button>
+      )}
+
+      {needsTapToPlay && (
+        <button
+          type="button"
+          onClick={() => {
+            suppressUntilRef.current = Date.now() + 900;
+            playerRef.current?.unMute?.();
+            playerRef.current?.setVolume?.(100);
             playerRef.current?.playVideo?.();
             setNeedsTapToPlay(false);
+            setAutoMutedForSync(false);
           }}
           className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-cinema-red px-5 py-2 text-xs font-semibold text-white shadow-red-glow transition hover:brightness-110"
         >
