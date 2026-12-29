@@ -1,0 +1,857 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  Check,
+  Copy,
+  Link2,
+  Loader2,
+  LogOut,
+  MessageSquare,
+  RefreshCw,
+  Send,
+  Trash2,
+  Tv,
+  Users,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
+import BrandLogo from '../components/BrandLogo.jsx';
+import UniversalPlayer from '../components/UniversalPlayer.jsx';
+import MediaModal from '../components/MediaModal.jsx';
+import {
+  REACTION_EMOJIS,
+  apiRequest,
+  buildInviteUrl,
+  copyToClipboard,
+  formatTime,
+} from '../lib/config.js';
+import { createSyncSocket } from '../lib/socket.js';
+
+export default function RoomPage({ code, displayName, clientId, onLeaveRoom, notify }) {
+  const socketRef = useRef(null);
+  const clockOffsetRef = useRef(0);
+  const versionRef = useRef(0);
+  const messagesEndRef = useRef(null);
+
+  const [joining, setJoining] = useState(true);
+  const [joinError, setJoinError] = useState('');
+  const [connected, setConnected] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [rttMs, setRttMs] = useState(null);
+
+  const [participants, setParticipants] = useState([]);
+  const [media, setMedia] = useState(null);
+  const [remoteCommand, setRemoteCommand] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [activity, setActivity] = useState([]);
+  const [reactions, setReactions] = useState([]);
+
+  const [quickUrl, setQuickUrl] = useState('');
+  const [quickLoading, setQuickLoading] = useState(false);
+  const [mediaModalOpen, setMediaModalOpen] = useState(false);
+
+  const [sideTab, setSideTab] = useState('chat');
+  const [chatInput, setChatInput] = useState('');
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [lastSyncNote, setLastSyncNote] = useState('');
+
+  const inviteUrl = useMemo(() => buildInviteUrl(code), [code]);
+  const partner = useMemo(
+    () => participants.find((p) => !p.isSelf) || null,
+    [participants]
+  );
+
+  // Convert server playback snapshot into local expected timestamp using measured clock offset
+  const getExpectedTime = useCallback((playback) => {
+    if (!playback) return 0;
+    const base = Number(playback.currentTime) || 0;
+    if (!playback.isPlaying) return base;
+    const serverNow = Date.now() + clockOffsetRef.current;
+    const elapsed = Math.max(0, (serverNow - (playback.serverTime || serverNow)) / 1000);
+    return base + elapsed * (playback.playbackRate || 1);
+  }, []);
+
+  const flashSyncNote = useCallback((text) => {
+    setLastSyncNote(text);
+    setTimeout(() => {
+      setLastSyncNote((curr) => (curr === text ? '' : curr));
+    }, 2600);
+  }, []);
+
+  // Connect Socket.IO and wire all real-time room & sync events
+  useEffect(() => {
+    const socket = createSyncSocket();
+    socketRef.current = socket;
+
+    const joinPrivateRoom = () => {
+      socket.emit('room:join', { code, name: displayName, clientId }, (res) => {
+        if (!res?.ok) {
+          setJoining(false);
+          setJoinError(res?.message || 'Unable to join this private room.');
+          return;
+        }
+
+        const room = res.room;
+        setParticipants(room.participants || []);
+        setMedia(room.media || null);
+        setMessages(room.messages || []);
+        setActivity(room.activity || []);
+        if (room.playback) {
+          versionRef.current = room.playback.version || 0;
+          setRemoteCommand({
+            id: `init-${Date.now()}-${room.playback.version}`,
+            mode: 'initial',
+            playback: room.playback,
+          });
+        }
+        setJoining(false);
+        setJoinError('');
+        setReconnecting(false);
+
+        // Measure initial clock offset with server
+        const sentAt = Date.now();
+        socket.emit('sync:ping', sentAt, (pingRes) => {
+          if (pingRes?.serverTime) {
+            const rtt = Date.now() - sentAt;
+            setRttMs(rtt);
+            clockOffsetRef.current = pingRes.serverTime - (sentAt + rtt / 2);
+          }
+        });
+      });
+    };
+
+    socket.on('connect', () => {
+      setConnected(true);
+      setReconnecting(false);
+      joinPrivateRoom();
+    });
+
+    socket.on('disconnect', () => {
+      setConnected(false);
+      setReconnecting(true);
+    });
+
+    socket.on('room:participants', (list) => {
+      setParticipants(Array.isArray(list) ? list : []);
+    });
+
+    socket.on('room:activity', (entry) => {
+      if (!entry) return;
+      setActivity((prev) => [...prev.slice(-29), entry]);
+    });
+
+    socket.on('media:updated', (payload) => {
+      setMedia(payload.media || null);
+      if (payload.playback) {
+        versionRef.current = payload.playback.version || 0;
+        setRemoteCommand({
+          id: `media-${Date.now()}-${payload.playback.version}`,
+          mode: 'initial',
+          playback: payload.playback,
+        });
+      }
+      if (payload.originClientId !== clientId) {
+        const msg = payload.media
+          ? `${payload.originName || 'Partner'} loaded "${payload.media.title}"`
+          : `${payload.originName || 'Partner'} cleared the player`;
+        notify?.(msg, 'info');
+      }
+    });
+
+    socket.on('sync:update', (payload) => {
+      if (!payload?.playback) return;
+      if (payload.originClientId === clientId) return;
+
+      // Reject out-of-order stale sync updates
+      const incomingVersion = payload.playback.version ?? 0;
+      if (incomingVersion < versionRef.current) return;
+      versionRef.current = incomingVersion;
+
+      setRemoteCommand({
+        id: `sync-${Date.now()}-${incomingVersion}-${payload.action}`,
+        mode: 'sync',
+        action: payload.action,
+        playback: payload.playback,
+      });
+
+      const who = payload.originName || 'Partner';
+      const timeLabel = formatTime(payload.playback.currentTime);
+      if (payload.action === 'play') flashSyncNote(`${who} pressed play (${timeLabel})`);
+      else if (payload.action === 'pause') flashSyncNote(`${who} paused (${timeLabel})`);
+      else if (payload.action === 'seek') flashSyncNote(`${who} jumped to ${timeLabel}`);
+      else if (payload.action === 'rate')
+        flashSyncNote(`${who} set speed to ${payload.playback.playbackRate}x`);
+    });
+
+    socket.on('sync:drift', (payload) => {
+      if (!payload?.playback || payload.originClientId === clientId) return;
+      if ((payload.playback.version ?? 0) < versionRef.current) return;
+      setRemoteCommand({
+        id: `drift-${Date.now()}`,
+        mode: 'drift',
+        playback: payload.playback,
+      });
+    });
+
+    socket.on('chat:message', (msg) => {
+      if (!msg) return;
+      setMessages((prev) => [...prev.slice(-99), msg]);
+    });
+
+    socket.on('reaction:burst', (burst) => {
+      if (!burst) return;
+      setReactions((prev) => [...prev.slice(-12), burst]);
+      setTimeout(() => {
+        setReactions((prev) => prev.filter((item) => item.id !== burst.id));
+      }, 2100);
+    });
+
+    // Periodic RTT + clock drift calibration
+    const pingInterval = setInterval(() => {
+      if (!socket.connected) return;
+      const sentAt = Date.now();
+      socket.emit('sync:ping', sentAt, (res) => {
+        if (res?.serverTime) {
+          const rtt = Date.now() - sentAt;
+          setRttMs(rtt);
+          clockOffsetRef.current = res.serverTime - (sentAt + rtt / 2);
+        }
+      });
+    }, 15000);
+
+    // Re-sync cleanly when returning from background tab / mobile screen lock
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && socket.connected) {
+        socket.emit('sync:request', (res) => {
+          if (res?.ok && res.playback) {
+            versionRef.current = res.playback.version || versionRef.current;
+            setRemoteCommand({
+              id: `wake-${Date.now()}`,
+              mode: 'drift',
+              playback: res.playback,
+            });
+          }
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      clearInterval(pingInterval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [code, displayName, clientId, flashSyncNote, notify]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, sideTab]);
+
+  // Emit local player actions to server
+  const handleUserAction = useCallback((actionPayload) => {
+    const socket = socketRef.current;
+    if (!socket?.connected) return;
+    socket.emit(
+      'sync:action',
+      {
+        ...actionPayload,
+        eventId: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      },
+      (ack) => {
+        if (ack?.ok && ack.playback?.version) {
+          versionRef.current = Math.max(versionRef.current, ack.playback.version);
+        }
+      }
+    );
+  }, []);
+
+  const handleHeartbeat = useCallback((hb) => {
+    const socket = socketRef.current;
+    if (!socket?.connected) return;
+    socket.emit('sync:heartbeat', {
+      ...hb,
+      version: versionRef.current,
+    });
+  }, []);
+
+  const handleRequestSync = useCallback(() => {
+    const socket = socketRef.current;
+    if (!socket?.connected) return;
+    socket.emit('sync:request', (res) => {
+      if (res?.ok && res.playback) {
+        versionRef.current = res.playback.version || versionRef.current;
+        setRemoteCommand({
+          id: `manual-${Date.now()}`,
+          mode: 'initial',
+          playback: res.playback,
+        });
+        flashSyncNote('Synced with room');
+      }
+    });
+  }, [flashSyncNote]);
+
+  const handleSelectMedia = useCallback(
+    (mediaObj) => {
+      const socket = socketRef.current;
+      if (!socket?.connected) {
+        notify?.('Not connected to the room yet.', 'error');
+        return;
+      }
+      socket.emit('media:set', { media: mediaObj }, (res) => {
+        if (res?.ok) {
+          notify?.(`Loaded "${mediaObj.title}"`, 'success');
+        } else {
+          notify?.(res?.error || 'Could not update room media.', 'error');
+        }
+      });
+    },
+    [notify]
+  );
+
+  const handleClearMedia = () => {
+    const socket = socketRef.current;
+    if (!socket?.connected) return;
+    socket.emit('media:set', { media: null });
+  };
+
+  const handleQuickLoad = async (e) => {
+    e.preventDefault();
+    const trimmed = quickUrl.trim();
+    if (!trimmed) {
+      setMediaModalOpen(true);
+      return;
+    }
+    setQuickLoading(true);
+    try {
+      const { ok, data } = await apiRequest('/api/media/inspect', {
+        method: 'POST',
+        body: JSON.stringify({ url: trimmed }),
+      });
+      if (!ok || !data?.ok) {
+        notify?.(data?.error || 'Could not inspect that URL.', 'error');
+        return;
+      }
+      handleSelectMedia(data);
+      setQuickUrl('');
+    } catch {
+      notify?.('Unable to reach server to inspect that URL.', 'error');
+    } finally {
+      setQuickLoading(false);
+    }
+  };
+
+  const handleCopyCode = async () => {
+    const ok = await copyToClipboard(code);
+    if (ok) {
+      setCopiedCode(true);
+      notify?.(`Room code ${code} copied`, 'success');
+      setTimeout(() => setCopiedCode(false), 1800);
+    } else {
+      notify?.('Could not copy room code automatically.', 'error');
+    }
+  };
+
+  const handleCopyLink = async () => {
+    const ok = await copyToClipboard(inviteUrl);
+    if (ok) {
+      setCopiedLink(true);
+      notify?.('Private invite link copied!', 'success');
+      setTimeout(() => setCopiedLink(false), 1800);
+    } else {
+      notify?.('Could not copy invite link automatically.', 'error');
+    }
+  };
+
+  const handleSendChat = (e) => {
+    e.preventDefault();
+    const text = chatInput.trim();
+    if (!text) return;
+    const socket = socketRef.current;
+    if (!socket?.connected) {
+      notify?.('Reconnecting… message not sent.', 'error');
+      return;
+    }
+    setChatInput('');
+    socket.emit('chat:send', { text });
+  };
+
+  const handleReaction = (emoji) => {
+    socketRef.current?.emit('reaction:send', { emoji });
+  };
+
+  const handleLeave = () => {
+    const socket = socketRef.current;
+    if (socket?.connected) {
+      socket.emit('room:leave', () => {
+        socket.disconnect();
+        onLeaveRoom();
+      });
+      // Safety fallback in case server ack is slow
+      setTimeout(() => onLeaveRoom(), 350);
+    } else {
+      onLeaveRoom();
+    }
+  };
+
+  // Error screen (e.g., 3rd person rejected or expired room)
+  if (joinError) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center hero-vignette px-5 text-center">
+        <div className="glass-panel w-full max-w-md rounded-2xl p-7 shadow-card">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-red-500/15 text-red-400 ring-1 ring-red-500/30">
+            <Users className="h-7 w-7" />
+          </div>
+          <h1 className="font-display text-2xl font-bold text-white">Cannot Enter Room</h1>
+          <p className="mt-2.5 text-sm leading-relaxed text-zinc-400">{joinError}</p>
+          <button
+            type="button"
+            onClick={() => onLeaveRoom(joinError)}
+            className="cinema-btn-primary mt-6 w-full rounded-xl py-3 text-sm font-semibold text-white"
+          >
+            Back to CineSync Home
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Initial room join loader
+  if (joining) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center hero-vignette px-5 text-center">
+        <Loader2 className="h-9 w-9 animate-spin text-cinema-red" />
+        <p className="mt-4 font-display text-lg font-semibold text-white">
+          Entering Private Room <span className="font-mono text-cinema-red">{code}</span>
+        </p>
+        <p className="mt-1 text-xs text-zinc-400">Establishing real-time WebSocket sync…</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-cinema-black text-white safe-bottom">
+      {/* Subtle Ambient Red Glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_60%_100%_at_50%_0%,rgba(229,9,20,0.14),transparent_70%)]"
+      />
+
+      {/* Top Room Bar */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-cinema-black/85 backdrop-blur-xl safe-top">
+        <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
+            <BrandLogo size="sm" onClick={handleLeave} />
+
+            {/* Room Code Pill + Copy */}
+            <div className="flex items-center rounded-xl border border-white/10 bg-cinema-surface pl-2.5 pr-1 py-1">
+              <span className="mr-1.5 hidden text-[10px] font-semibold uppercase tracking-wider text-zinc-500 sm:inline">
+                Room
+              </span>
+              <span className="font-mono text-sm font-bold tracking-[0.16em] text-white">
+                {code}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                title="Copy 6-digit room code"
+                className="ml-1.5 flex h-7 items-center gap-1 rounded-lg bg-white/[0.06] px-2 text-[11px] font-medium text-zinc-200 transition hover:bg-white/15 hover:text-white"
+              >
+                {copiedCode ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden sm:inline">{copiedCode ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Live Partner Connection Badge */}
+            <div
+              className={`hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium md:inline-flex ${
+                partner?.connected
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                  : partner?.reconnecting
+                    ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+                    : 'border-white/10 bg-white/[0.04] text-zinc-300'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  partner?.connected
+                    ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                    : partner?.reconnecting
+                      ? 'bg-amber-400 animate-pulse'
+                      : 'bg-zinc-500'
+                }`}
+              />
+              {partner?.connected
+                ? `${partner.name} connected`
+                : partner?.reconnecting
+                  ? `${partner.name} reconnecting…`
+                  : 'Waiting for partner (1/2)'}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.05] px-3 text-xs font-semibold text-white transition hover:border-white/25 hover:bg-white/10"
+            >
+              {copiedLink ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <Link2 className="h-3.5 w-3.5 text-cinema-red" />
+              )}
+              <span className="hidden sm:inline">{copiedLink ? 'Link Copied' : 'Invite Link'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLeave}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-red-500/25 bg-red-500/10 px-3 text-xs font-semibold text-red-200 transition hover:bg-red-500/20 hover:text-white"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Leave</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Reconnecting Banner */}
+        {reconnecting && (
+          <div className="flex items-center justify-center gap-2 border-t border-amber-500/25 bg-amber-950/60 px-4 py-1.5 text-xs text-amber-200">
+            <WifiOff className="h-3.5 w-3.5" />
+            Connection interrupted. Reconnecting to room {code}…
+          </div>
+        )}
+      </header>
+
+      {/* Main Theater Grid */}
+      <main className="relative z-10 mx-auto grid w-full max-w-[1440px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-12">
+        {/* Left: Video Player & URL Bar */}
+        <section className="space-y-4 lg:col-span-8 xl:col-span-9">
+          {/* Quick URL Bar */}
+          <form
+            onSubmit={handleQuickLoad}
+            className="flex flex-col gap-2 rounded-2xl border border-white/[0.08] bg-cinema-surface/80 p-2.5 sm:flex-row sm:items-center"
+          >
+            <div className="relative flex-1">
+              <Tv className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="text"
+                value={quickUrl}
+                onChange={(e) => setQuickUrl(e.target.value)}
+                placeholder="Paste MP4, WebM, YouTube, or embeddable URL…"
+                className="w-full rounded-xl bg-black/50 py-2.5 pl-9 pr-3 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cinema-red/35"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={quickLoading}
+                className="cinema-btn-primary inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold text-white sm:flex-none"
+              >
+                {quickLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Link2 className="h-3.5 w-3.5" />
+                )}
+                {quickUrl.trim() ? 'Load URL' : 'Browse / Paste'}
+              </button>
+              {media && (
+                <button
+                  type="button"
+                  onClick={handleClearMedia}
+                  title="Clear current media"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </form>
+
+          {/* Video Stage */}
+          <UniversalPlayer
+            media={media}
+            remoteCommand={remoteCommand}
+            onUserAction={handleUserAction}
+            onHeartbeat={handleHeartbeat}
+            onRequestSync={handleRequestSync}
+            onOpenMediaModal={() => setMediaModalOpen(true)}
+            getExpectedTime={getExpectedTime}
+            reactions={reactions}
+          />
+
+          {/* Player Footer Strip: Sync Status & Quick Reactions */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-cinema-surface/70 px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-zinc-300">
+                {connected ? (
+                  <Wifi className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <WifiOff className="h-3.5 w-3.5 text-amber-400" />
+                )}
+                <span className="font-medium">
+                  {connected ? 'Live Sync Active' : 'Offline'}
+                </span>
+                {rttMs !== null && connected && (
+                  <span className="font-mono text-[11px] text-zinc-500">{rttMs}ms</span>
+                )}
+              </span>
+
+              {media && (
+                <button
+                  type="button"
+                  onClick={handleRequestSync}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-white/10 hover:text-white"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Resync
+                </button>
+              )}
+
+              {lastSyncNote && (
+                <span className="rounded-full bg-cinema-red/15 px-2.5 py-0.5 text-[11px] font-medium text-red-200 animate-fade-in-fast">
+                  {lastSyncNote}
+                </span>
+              )}
+            </div>
+
+            {/* Floating Reactions Bar */}
+            <div className="flex items-center gap-1">
+              {REACTION_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => handleReaction(emoji)}
+                  title={`Send ${emoji}`}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-base transition hover:scale-125 hover:bg-white/10 active:scale-95"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Mobile Partner Status Card (visible under lg) */}
+          <div className="flex items-center justify-between rounded-2xl border border-white/[0.07] bg-cinema-surface/70 px-4 py-3 md:hidden">
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`h-2.5 w-2.5 rounded-full ${
+                  partner?.connected
+                    ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                    : partner?.reconnecting
+                      ? 'bg-amber-400 animate-pulse'
+                      : 'bg-zinc-600'
+                }`}
+              />
+              <span className="text-xs font-medium text-zinc-200">
+                {partner?.connected
+                  ? `${partner.name} is watching with you`
+                  : partner?.reconnecting
+                    ? `${partner.name} is reconnecting…`
+                    : 'Waiting for your partner to join'}
+              </span>
+            </div>
+            <span className="font-mono text-xs text-zinc-400">
+              {participants.length}/2
+            </span>
+          </div>
+        </section>
+
+        {/* Right Sidebar: Viewers, Private Chat & Activity */}
+        <aside className="flex flex-col gap-4 lg:col-span-4 xl:col-span-3">
+          {/* Private Room Viewers (Strictly 2 Seats) */}
+          <div className="rounded-2xl border border-white/[0.08] bg-cinema-surface/80 p-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                <Users className="h-3.5 w-3.5 text-cinema-red" />
+                Private Room
+              </div>
+              <span className="rounded-full bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold text-zinc-300">
+                {participants.length} / 2
+              </span>
+            </div>
+
+            <div className="mt-3 space-y-2">
+              {participants.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-black/35 px-3 py-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <div
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                        p.isSelf
+                          ? 'bg-cinema-red/20 text-cinema-red ring-1 ring-cinema-red/40'
+                          : 'bg-white/10 text-white ring-1 ring-white/20'
+                      }`}
+                    >
+                      {(p.name || 'V').charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-white">
+                        {p.name}{' '}
+                        {p.isSelf && <span className="font-normal text-zinc-400">(You)</span>}
+                      </p>
+                      <p className="text-[10px] uppercase tracking-wider text-zinc-500">
+                        {p.role === 'host' ? 'Host' : 'Guest'}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      p.connected
+                        ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                        : 'bg-amber-400 animate-pulse'
+                    }`}
+                    title={p.connected ? 'Connected' : 'Reconnecting'}
+                  />
+                </div>
+              ))}
+
+              {participants.length < 2 && (
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="flex w-full items-center justify-between rounded-xl border border-dashed border-white/15 bg-white/[0.02] px-3 py-2.5 text-left transition hover:border-cinema-red/50 hover:bg-cinema-red/5"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-white/20 text-zinc-500">
+                      <Users className="h-3.5 w-3.5" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-medium text-zinc-300">Open Seat</p>
+                      <p className="text-[10px] text-zinc-500">Tap to copy invite link</p>
+                    </div>
+                  </div>
+                  <Copy className="h-3.5 w-3.5 text-zinc-500" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Private Chat / Sync Log Drawer */}
+          <div className="flex h-[360px] flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-cinema-surface/80 lg:h-[calc(100vh-290px)] lg:min-h-[340px]">
+            <div className="grid grid-cols-2 border-b border-white/[0.07] p-1">
+              <button
+                type="button"
+                onClick={() => setSideTab('chat')}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+                  sideTab === 'chat'
+                    ? 'bg-cinema-elevated text-white'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => setSideTab('activity')}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+                  sideTab === 'activity'
+                    ? 'bg-cinema-elevated text-white'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Activity className="h-3.5 w-3.5" />
+                Activity
+              </button>
+            </div>
+
+            {sideTab === 'chat' ? (
+              <>
+                <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
+                  {messages.length === 0 ? (
+                    <div className="flex h-full flex-col items-center justify-center text-center text-xs text-zinc-500">
+                      <MessageSquare className="mb-2 h-6 w-6 text-zinc-600" />
+                      <p>No messages yet.</p>
+                      <p className="mt-0.5 text-[11px]">Private messages stay in this room only.</p>
+                    </div>
+                  ) : (
+                    messages.map((msg) => {
+                      const isMine = msg.clientId === clientId;
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                        >
+                          <span className="mb-0.5 px-1 text-[10px] text-zinc-500">
+                            {isMine ? 'You' : msg.senderName}
+                          </span>
+                          <div
+                            className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
+                              isMine
+                                ? 'rounded-br-sm bg-cinema-red text-white'
+                                : 'rounded-bl-sm bg-white/[0.08] text-zinc-100'
+                            }`}
+                          >
+                            {msg.text}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                  <div ref={messagesEndRef} />
+                </div>
+
+                <form
+                  onSubmit={handleSendChat}
+                  className="flex items-center gap-2 border-t border-white/[0.07] p-2.5"
+                >
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder="Send a whisper…"
+                    className="flex-1 rounded-xl bg-black/50 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cinema-red/35"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!chatInput.trim()}
+                    aria-label="Send message"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-cinema-red text-white transition hover:brightness-110 disabled:opacity-40"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                  </button>
+                </form>
+              </>
+            ) : (
+              <div className="flex-1 space-y-2 overflow-y-auto p-3.5">
+                {activity.length === 0 ? (
+                  <p className="text-center text-xs text-zinc-500">No activity yet.</p>
+                ) : (
+                  [...activity].reverse().map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-start justify-between gap-2 rounded-xl border border-white/[0.05] bg-black/30 px-3 py-2 text-[11px]"
+                    >
+                      <span className="text-zinc-300 leading-snug">{item.text}</span>
+                      <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+                        {new Date(item.timestamp).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        </aside>
+      </main>
+
+      <MediaModal
+        isOpen={mediaModalOpen}
+        onClose={() => setMediaModalOpen(false)}
+        onSelectMedia={handleSelectMedia}
+      />
+    </div>
+  );
+}

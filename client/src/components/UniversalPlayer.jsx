@@ -1,0 +1,877 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ExternalLink,
+  Film,
+  Loader2,
+  Maximize,
+  Minimize,
+  Pause,
+  PictureInPicture2,
+  Play,
+  RotateCcw,
+  RotateCw,
+  ShieldAlert,
+  Volume2,
+  VolumeX,
+  Info,
+} from 'lucide-react';
+import { formatTime } from '../lib/config.js';
+import YouTubeSyncPlayer from './YouTubeSyncPlayer.jsx';
+
+const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
+
+export default function UniversalPlayer({
+  media,
+  remoteCommand,
+  onUserAction,
+  onHeartbeat,
+  onRequestSync,
+  onOpenMediaModal,
+  getExpectedTime,
+  reactions = [],
+}) {
+  const wrapperRef = useRef(null);
+  const videoRef = useRef(null);
+  const hideControlsTimerRef = useRef(null);
+  const suppressUntilRef = useRef(0);
+  const lastCommandIdRef = useRef(null);
+  const lastHeartbeatRef = useRef(0);
+  const seekingRef = useRef(false);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [bufferedEnd, setBufferedEnd] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [isMuted, setIsMuted] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showControls, setShowControls] = useState(true);
+  const [mediaError, setMediaError] = useState(null);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [showRateMenu, setShowRateMenu] = useState(false);
+  const [embedNoticeDismissed, setEmbedNoticeDismissed] = useState(false);
+
+  useEffect(() => {
+    setMediaError(null);
+    setAutoplayBlocked(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setBufferedEnd(0);
+    setIsPlaying(false);
+    setIsBuffering(false);
+    setEmbedNoticeDismissed(false);
+    lastCommandIdRef.current = null;
+  }, [media?.sourceUrl]);
+
+  // Fullscreen change listener
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(
+        Boolean(document.fullscreenElement || document.webkitFullscreenElement)
+      );
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
+  }, []);
+
+  const revealControls = useCallback(() => {
+    setShowControls(true);
+    clearTimeout(hideControlsTimerRef.current);
+    if (isPlaying) {
+      hideControlsTimerRef.current = setTimeout(() => {
+        setShowControls(false);
+        setShowRateMenu(false);
+      }, 2800);
+    }
+  }, [isPlaying]);
+
+  useEffect(() => {
+    if (!isPlaying) {
+      setShowControls(true);
+      clearTimeout(hideControlsTimerRef.current);
+    }
+  }, [isPlaying]);
+
+  useEffect(() => () => clearTimeout(hideControlsTimerRef.current), []);
+
+  // Safely apply remote playback state to HTML5 <video> without triggering echo loops
+  const applyPlaybackToVideo = useCallback(
+    async (playback, mode = 'sync') => {
+      const video = videoRef.current;
+      if (!video || !playback) return;
+
+      const targetTime = getExpectedTime(playback);
+      const clampedTarget =
+        Number.isFinite(video.duration) && video.duration > 0
+          ? Math.min(targetTime, Math.max(0, video.duration - 0.1))
+          : Math.max(0, targetTime);
+
+      const drift = Math.abs(video.currentTime - clampedTarget);
+
+      if (mode === 'drift') {
+        if (drift > 1.8 && !seekingRef.current) {
+          suppressUntilRef.current = Date.now() + 650;
+          try {
+            video.currentTime = clampedTarget;
+            setCurrentTime(clampedTarget);
+          } catch {
+            // Video metadata not ready yet
+          }
+        }
+        return;
+      }
+
+      suppressUntilRef.current = Date.now() + 750;
+
+      if (
+        typeof playback.playbackRate === 'number' &&
+        Math.abs(video.playbackRate - playback.playbackRate) > 0.01
+      ) {
+        video.playbackRate = playback.playbackRate;
+        setPlaybackRate(playback.playbackRate);
+      }
+
+      if (drift > 0.65 || mode === 'initial') {
+        try {
+          video.currentTime = clampedTarget;
+          setCurrentTime(clampedTarget);
+        } catch {
+          // Will re-sync once loadedmetadata fires
+        }
+      }
+
+      if (playback.isPlaying) {
+        try {
+          await video.play();
+          setAutoplayBlocked(false);
+        } catch {
+          // Browser blocked autoplay until user interacts
+          setAutoplayBlocked(true);
+        }
+      } else {
+        setAutoplayBlocked(false);
+        if (!video.paused) {
+          video.pause();
+        }
+      }
+    },
+    [getExpectedTime]
+  );
+
+  // React to incoming remote commands
+  useEffect(() => {
+    if (!media || media.type !== 'direct') return;
+    if (!remoteCommand || remoteCommand.id === lastCommandIdRef.current) return;
+    lastCommandIdRef.current = remoteCommand.id;
+    applyPlaybackToVideo(remoteCommand.playback, remoteCommand.mode);
+  }, [media, remoteCommand, applyPlaybackToVideo]);
+
+  // Local user controls
+  const togglePlay = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video || mediaError) return;
+    revealControls();
+    setAutoplayBlocked(false);
+
+    suppressUntilRef.current = Date.now() + 350;
+    if (video.paused || video.ended) {
+      try {
+        await video.play();
+        onUserAction?.({
+          action: 'play',
+          currentTime: video.currentTime,
+          isPlaying: true,
+          playbackRate: video.playbackRate,
+        });
+      } catch {
+        setMediaError('Playback could not start. The media source may require permission or be unsupported.');
+      }
+    } else {
+      video.pause();
+      onUserAction?.({
+        action: 'pause',
+        currentTime: video.currentTime,
+        isPlaying: false,
+        playbackRate: video.playbackRate,
+      });
+    }
+  }, [mediaError, onUserAction, revealControls]);
+
+  const seekBy = useCallback(
+    (delta) => {
+      const video = videoRef.current;
+      if (!video || !Number.isFinite(video.duration)) return;
+      revealControls();
+      const target = Math.max(0, Math.min(video.duration, video.currentTime + delta));
+      suppressUntilRef.current = Date.now() + 450;
+      video.currentTime = target;
+      setCurrentTime(target);
+      onUserAction?.({
+        action: 'seek',
+        currentTime: target,
+        isPlaying: !video.paused,
+        playbackRate: video.playbackRate,
+      });
+    },
+    [onUserAction, revealControls]
+  );
+
+  const handleProgressSeek = (e) => {
+    const video = videoRef.current;
+    if (!video || !duration) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const target = ratio * duration;
+    suppressUntilRef.current = Date.now() + 500;
+    video.currentTime = target;
+    setCurrentTime(target);
+    onUserAction?.({
+      action: 'seek',
+      currentTime: target,
+      isPlaying: !video.paused,
+      playbackRate: video.playbackRate,
+    });
+  };
+
+  const toggleMute = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.muted || video.volume === 0) {
+      video.muted = false;
+      if (video.volume === 0) {
+        video.volume = 0.7;
+        setVolume(0.7);
+      }
+      setIsMuted(false);
+    } else {
+      video.muted = true;
+      setIsMuted(true);
+    }
+  }, []);
+
+  const handleVolumeChange = (e) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const next = Number(e.target.value);
+    video.volume = next;
+    video.muted = next === 0;
+    setVolume(next);
+    setIsMuted(next === 0);
+  };
+
+  const handleRateChange = (rate) => {
+    const video = videoRef.current;
+    if (!video) return;
+    suppressUntilRef.current = Date.now() + 400;
+    video.playbackRate = rate;
+    setPlaybackRate(rate);
+    setShowRateMenu(false);
+    onUserAction?.({
+      action: 'rate',
+      currentTime: video.currentTime,
+      isPlaying: !video.paused,
+      playbackRate: rate,
+    });
+  };
+
+  const toggleFullscreen = useCallback(async () => {
+    const container = wrapperRef.current;
+    const video = videoRef.current;
+    try {
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } else if (container?.requestFullscreen) {
+        await container.requestFullscreen();
+      } else if (container?.webkitRequestFullscreen) {
+        await container.webkitRequestFullscreen();
+      } else if (video?.webkitEnterFullscreen) {
+        // iPhone Safari native video fullscreen fallback
+        video.webkitEnterFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen denial
+    }
+  }, []);
+
+  const togglePip = async () => {
+    const video = videoRef.current;
+    if (!video || !document.pictureInPictureEnabled) return;
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else {
+        await video.requestPictureInPicture();
+      }
+    } catch {
+      // Ignore PiP failures
+    }
+  };
+
+  // Keyboard shortcuts for direct HTML5 player
+  useEffect(() => {
+    if (media?.type !== 'direct') return;
+    const onKeyDown = (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) {
+        return;
+      }
+      if (e.code === 'Space' || e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        seekBy(-10);
+      } else if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        seekBy(10);
+      } else if (e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        toggleMute();
+      } else if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        toggleFullscreen();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [media?.type, togglePlay, seekBy, toggleMute, toggleFullscreen]);
+
+  // Empty cinema state
+  if (!media) {
+    return (
+      <div className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0a0a0f] px-6 text-center shadow-card">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(229,9,20,0.14),transparent_65%)]"
+        />
+        <div className="relative z-10 flex flex-col items-center">
+          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-cinema-red/12 text-cinema-red ring-1 ring-cinema-red/30">
+            <Film className="h-8 w-8" />
+          </div>
+          <h2 className="font-display text-xl font-bold text-white sm:text-2xl">
+            Your Private Theater is Ready
+          </h2>
+          <p className="mt-2 max-w-md text-sm leading-relaxed text-zinc-400">
+            Paste a direct <span className="text-zinc-200">MP4 / WebM</span> link, a{' '}
+            <span className="text-zinc-200">YouTube</span> video, or an embeddable URL to start
+            watching together in real time.
+          </p>
+          <button
+            type="button"
+            onClick={onOpenMediaModal}
+            className="cinema-btn-primary mt-6 inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold text-white"
+          >
+            <Play className="h-4 w-4 fill-current" />
+            Load Video URL
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Unsupported / DRM / Embed-blocked state
+  if (media.embedBlocked || media.type === 'unsupported' || media.type === 'embed-blocked') {
+    return (
+      <div className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-red-500/30 bg-[#10080a] px-6 py-8 text-center shadow-card">
+        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-red-500/15 text-red-400 ring-1 ring-red-500/25">
+          <ShieldAlert className="h-7 w-7" />
+        </div>
+        <h3 className="font-display text-lg font-bold text-white sm:text-xl">
+          Embedding Not Permitted
+        </h3>
+        <p className="mt-2 max-w-lg text-sm leading-relaxed text-zinc-300">
+          {media.message ||
+            'This website restricts embedding or uses DRM/authentication that CineSync does not bypass.'}
+        </p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <a
+            href={media.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/10"
+          >
+            Open Source Page <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+          <button
+            type="button"
+            onClick={onOpenMediaModal}
+            className="cinema-btn-primary rounded-xl px-4 py-2.5 text-xs font-semibold text-white"
+          >
+            Choose Compatible URL
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const renderReactions = () => (
+    <div className="pointer-events-none absolute inset-x-0 bottom-16 z-30 flex justify-end overflow-hidden px-6 h-40">
+      <div className="relative w-24 h-full">
+        {reactions.map((r, idx) => (
+          <div
+            key={r.id}
+            style={{ right: `${(idx % 3) * 20}px` }}
+            className="absolute bottom-0 flex flex-col items-center animate-reaction-float"
+          >
+            <span className="text-3xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.8)]">{r.emoji}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  // YouTube embed with official IFrame API sync
+  if (media.type === 'youtube' && media.videoId) {
+    return (
+      <div className="relative">
+        <YouTubeSyncPlayer
+          media={media}
+          remoteCommand={remoteCommand}
+          onUserAction={onUserAction}
+          onHeartbeat={onHeartbeat}
+          onLoadAnother={onOpenMediaModal}
+          getExpectedTime={getExpectedTime}
+        />
+        {renderReactions()}
+      </div>
+    );
+  }
+
+  // Vimeo or general website iframe embed
+  if (media.type === 'vimeo' || media.type === 'embed') {
+    return (
+      <div className="relative space-y-2.5">
+        {!embedNoticeDismissed && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-950/30 px-3.5 py-2 text-xs text-amber-100">
+            <div className="flex items-start gap-2">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+              <span>
+                {media.message ||
+                  'External website embed loaded. Cross-origin embeds may limit automatic sync or block framing.'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <a
+                href={media.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-amber-400/30 px-2 py-1 font-medium text-amber-100 transition hover:bg-amber-500/20"
+              >
+                Open Tab <ExternalLink className="h-3 w-3" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setEmbedNoticeDismissed(true)}
+                className="rounded-md px-2 py-1 text-amber-200/80 hover:bg-white/10 hover:text-white"
+              >
+                Hide
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-card">
+          <iframe
+            src={media.embedUrl || media.sourceUrl}
+            title={media.title || 'Embedded media'}
+            className="h-full w-full border-0"
+            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+          {renderReactions()}
+        </div>
+
+        <p className="text-[11px] text-zinc-500">
+          Blank or refused-to-connect screen? That site blocks iframe embedding on external
+          domains.{' '}
+          <button
+            type="button"
+            onClick={onOpenMediaModal}
+            className="font-medium text-zinc-300 underline decoration-zinc-600 underline-offset-2 hover:text-white"
+          >
+            Switch to a direct MP4/WebM or YouTube link
+          </button>
+          .
+        </p>
+      </div>
+    );
+  }
+
+  // Direct HTML5 Video Player with custom cinematic controls & loop-free real-time sync
+  const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const bufferedPct = duration > 0 ? Math.min(100, (bufferedEnd / duration) * 100) : 0;
+
+  return (
+    <div
+      ref={wrapperRef}
+      onMouseMove={revealControls}
+      onTouchStart={revealControls}
+      onMouseLeave={() => isPlaying && setShowControls(false)}
+      className="group relative aspect-video w-full select-none overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-card"
+    >
+      <video
+        ref={videoRef}
+        src={media.embedUrl || media.sourceUrl}
+        playsInline
+        preload="metadata"
+        className="h-full w-full cursor-pointer object-contain bg-black"
+        onClick={togglePlay}
+        onDoubleClick={toggleFullscreen}
+        onLoadedMetadata={(e) => {
+          const v = e.currentTarget;
+          setDuration(v.duration || 0);
+          setMediaError(null);
+          if (remoteCommand?.playback) {
+            applyPlaybackToVideo(remoteCommand.playback, 'initial');
+          } else {
+            onRequestSync?.();
+          }
+        }}
+        onPlay={() => {
+          setIsPlaying(true);
+          setAutoplayBlocked(false);
+          if (Date.now() < suppressUntilRef.current) return;
+          const v = videoRef.current;
+          if (!v) return;
+          onUserAction?.({
+            action: 'play',
+            currentTime: v.currentTime,
+            isPlaying: true,
+            playbackRate: v.playbackRate,
+          });
+        }}
+        onPause={() => {
+          setIsPlaying(false);
+          if (Date.now() < suppressUntilRef.current) return;
+          const v = videoRef.current;
+          if (!v || v.ended) return;
+          onUserAction?.({
+            action: 'pause',
+            currentTime: v.currentTime,
+            isPlaying: false,
+            playbackRate: v.playbackRate,
+          });
+        }}
+        onSeeking={() => {
+          seekingRef.current = true;
+        }}
+        onSeeked={() => {
+          seekingRef.current = false;
+          if (Date.now() < suppressUntilRef.current) return;
+          const v = videoRef.current;
+          if (!v) return;
+          onUserAction?.({
+            action: 'seek',
+            currentTime: v.currentTime,
+            isPlaying: !v.paused,
+            playbackRate: v.playbackRate,
+          });
+        }}
+        onEnded={() => {
+          setIsPlaying(false);
+          if (Date.now() < suppressUntilRef.current) return;
+          const v = videoRef.current;
+          onUserAction?.({
+            action: 'ended',
+            currentTime: v?.duration || 0,
+            isPlaying: false,
+          });
+        }}
+        onWaiting={() => setIsBuffering(true)}
+        onPlaying={() => setIsBuffering(false)}
+        onCanPlay={() => setIsBuffering(false)}
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget;
+          setCurrentTime(v.currentTime);
+          if (v.buffered.length > 0) {
+            setBufferedEnd(v.buffered.end(v.buffered.length - 1));
+          }
+          // Subtle drift heartbeat every ~5 seconds while playing
+          const now = Date.now();
+          if (!v.paused && now - lastHeartbeatRef.current > 5000 && now > suppressUntilRef.current) {
+            lastHeartbeatRef.current = now;
+            onHeartbeat?.({ currentTime: v.currentTime, isPlaying: true });
+          }
+        }}
+        onError={() => {
+          setIsBuffering(false);
+          setIsPlaying(false);
+          setMediaError(
+            'Unable to load this video stream. The URL may have expired, blocked cross-origin playback, or used an unsupported codec.'
+          );
+        }}
+      />
+
+      {renderReactions()}
+
+      {/* Buffering Spinner */}
+      {isBuffering && !mediaError && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-black/65 backdrop-blur-md">
+            <Loader2 className="h-7 w-7 animate-spin text-cinema-red" />
+          </div>
+        </div>
+      )}
+
+      {/* Center Play Overlay when paused */}
+      {!isPlaying && !isBuffering && !mediaError && !autoplayBlocked && (
+        <button
+          type="button"
+          onClick={togglePlay}
+          aria-label="Play video"
+          className="absolute inset-0 m-auto flex h-16 w-16 items-center justify-center rounded-full bg-cinema-red/90 text-white shadow-red-glow transition duration-200 hover:scale-105 hover:bg-cinema-red sm:h-20 sm:w-20"
+        >
+          <Play className="ml-1 h-7 w-7 fill-current sm:h-9 sm:w-9" />
+        </button>
+      )}
+
+      {/* Browser Autoplay Policy Prompt */}
+      {autoplayBlocked && !mediaError && (
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/70 px-6 text-center backdrop-blur-sm">
+          <p className="font-display text-lg font-bold text-white">Playback is Ready to Sync</p>
+          <p className="mt-1.5 max-w-sm text-xs text-zinc-300">
+            Your browser paused autoplay until you tap once. Tap below to jump into sync with your
+            partner.
+          </p>
+          <button
+            type="button"
+            onClick={async () => {
+              setAutoplayBlocked(false);
+              onRequestSync?.();
+              const v = videoRef.current;
+              if (v) {
+                try {
+                  suppressUntilRef.current = Date.now() + 600;
+                  await v.play();
+                } catch {
+                  // Fallback mute play if browser insists
+                  v.muted = true;
+                  setIsMuted(true);
+                  await v.play().catch(() => {});
+                }
+              }
+            }}
+            className="cinema-btn-primary mt-4 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white"
+          >
+            <Play className="h-4 w-4 fill-current" />
+            Tap to Sync & Play
+          </button>
+        </div>
+      )}
+
+      {/* Playback Error Overlay */}
+      {mediaError && (
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#0f080a]/95 px-6 text-center">
+          <div className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/15 text-red-400">
+            <AlertTriangle className="h-6 w-6" />
+          </div>
+          <h3 className="font-display text-lg font-bold text-white">Media Playback Error</h3>
+          <p className="mt-2 max-w-md text-xs leading-relaxed text-zinc-300 sm:text-sm">
+            {mediaError}
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+            <a
+              href={media.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/10"
+            >
+              Open Direct Link <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+            <button
+              type="button"
+              onClick={onOpenMediaModal}
+              className="cinema-btn-primary rounded-xl px-4 py-2 text-xs font-semibold text-white"
+            >
+              Load Another URL
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Top Gradient Title Bar */}
+      <div
+        className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between bg-gradient-to-b from-black/80 via-black/35 to-transparent px-4 py-3 transition-opacity duration-300 ${
+          showControls ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
+        <div className="truncate pr-4 text-xs font-semibold text-white/95 sm:text-sm">
+          {media.title}
+        </div>
+        <span className="shrink-0 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+          HTML5 Sync
+        </span>
+      </div>
+
+      {/* Bottom Controls Bar */}
+      <div
+        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3 pb-3 pt-10 transition-opacity duration-300 sm:px-4 ${
+          showControls ? 'opacity-100' : 'pointer-events-none opacity-0'
+        }`}
+      >
+        {/* Scrubbing Progress Bar */}
+        <div
+          role="slider"
+          tabIndex={0}
+          aria-label="Seek timeline"
+          aria-valuemin={0}
+          aria-valuemax={Math.floor(duration)}
+          aria-valuenow={Math.floor(currentTime)}
+          onClick={handleProgressSeek}
+          onTouchEnd={handleProgressSeek}
+          className="group/bar relative mb-2.5 flex h-5 cursor-pointer items-center touch-none"
+        >
+          <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/20 transition-all group-hover/bar:h-2">
+            <div
+              className="absolute inset-y-0 left-0 bg-white/30"
+              style={{ width: `${bufferedPct}%` }}
+            />
+            <div
+              className="absolute inset-y-0 left-0 bg-gradient-to-r from-[#FF2A35] to-[#E50914]"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+          <div
+            className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 rounded-full bg-cinema-red shadow-[0_0_0_4px_rgba(229,9,20,0.3)] transition-transform group-hover/bar:scale-110"
+            style={{ left: `${progressPct}%` }}
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          {/* Left Controls */}
+          <div className="flex items-center gap-1 sm:gap-2">
+            <button
+              type="button"
+              onClick={togglePlay}
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-white transition hover:bg-white/10"
+            >
+              {isPlaying ? (
+                <Pause className="h-5 w-5 fill-current" />
+              ) : (
+                <Play className="ml-0.5 h-5 w-5 fill-current" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => seekBy(-10)}
+              aria-label="Rewind 10 seconds"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-200 transition hover:bg-white/10 hover:text-white"
+            >
+              <RotateCcw className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => seekBy(10)}
+              aria-label="Forward 10 seconds"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-200 transition hover:bg-white/10 hover:text-white"
+            >
+              <RotateCw className="h-4 w-4" />
+            </button>
+
+            {/* Volume */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={isMuted ? 'Unmute' : 'Mute'}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-200 transition hover:bg-white/10 hover:text-white"
+              >
+                {isMuted || volume === 0 ? (
+                  <VolumeX className="h-4 w-4 text-red-400" />
+                ) : (
+                  <Volume2 className="h-4 w-4" />
+                )}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={isMuted ? 0 : volume}
+                onChange={handleVolumeChange}
+                aria-label="Volume"
+                className="cinema-slider hidden w-16 sm:block md:w-20"
+              />
+            </div>
+
+            <div className="ml-1 font-mono text-[11px] text-zinc-200 sm:text-xs">
+              <span>{formatTime(currentTime)}</span>
+              <span className="mx-1 text-zinc-500">/</span>
+              <span className="text-zinc-400">{formatTime(duration)}</span>
+            </div>
+          </div>
+
+          {/* Right Controls */}
+          <div className="flex items-center gap-1 sm:gap-1.5">
+            {/* Speed Menu */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowRateMenu((prev) => !prev)}
+                className="rounded-lg px-2 py-1 font-mono text-xs font-semibold text-zinc-200 transition hover:bg-white/10 hover:text-white"
+                aria-label="Playback speed"
+              >
+                {playbackRate}x
+              </button>
+              {showRateMenu && (
+                <div className="absolute bottom-10 right-0 z-30 flex flex-col overflow-hidden rounded-xl border border-white/12 bg-[#121218]/95 p-1 shadow-2xl backdrop-blur-xl">
+                  {PLAYBACK_RATES.map((rate) => (
+                    <button
+                      key={rate}
+                      type="button"
+                      onClick={() => handleRateChange(rate)}
+                      className={`rounded-lg px-3 py-1.5 text-left font-mono text-xs transition ${
+                        Math.abs(playbackRate - rate) < 0.01
+                          ? 'bg-cinema-red text-white'
+                          : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      {rate}x
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {typeof document !== 'undefined' && document.pictureInPictureEnabled && (
+              <button
+                type="button"
+                onClick={togglePip}
+                aria-label="Picture in Picture"
+                className="hidden h-8 w-8 items-center justify-center rounded-lg text-zinc-200 transition hover:bg-white/10 hover:text-white sm:flex"
+              >
+                <PictureInPicture2 className="h-4 w-4" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-200 transition hover:bg-white/10 hover:text-white"
+            >
+              {isFullscreen ? (
+                <Minimize className="h-4 w-4" />
+              ) : (
+                <Maximize className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
