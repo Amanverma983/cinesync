@@ -96,7 +96,7 @@ Requires **Node.js 18+**.
 ### Option 1: Single Service on Render / Railway / Fly.io (Recommended)
 1. Push this repo to GitHub.
 2. On **Render**, create a **Blueprint** (uses `render.yaml`) or a **Web Service** with:
-   - **Build Command:** `npm --prefix server install && npm --prefix client install && npm --prefix client run build`
+   - **Build Command:** `npm --prefix server install --omit=dev && npm --prefix client install --include=dev && npm --prefix client run build`
    - **Start Command:** `npm --prefix server start`
    - **Health Check Path:** `/api/health`
 3. Set `NODE_ENV=production` and `CLIENT_ORIGIN=https://your-app.onrender.com`.
