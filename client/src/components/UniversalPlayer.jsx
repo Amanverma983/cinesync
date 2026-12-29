@@ -30,6 +30,8 @@ export default function UniversalPlayer({
   onOpenMediaModal,
   getExpectedTime,
   reactions = [],
+  renderFullscreenOverlay,
+  onFullscreenChange,
 }) {
   const wrapperRef = useRef(null);
   const videoRef = useRef(null);
@@ -74,9 +76,9 @@ export default function UniversalPlayer({
   // Fullscreen change listener
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(
-        Boolean(document.fullscreenElement || document.webkitFullscreenElement)
-      );
+      const fs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      setIsFullscreen(fs);
+      onFullscreenChange?.(fs);
     };
     document.addEventListener('fullscreenchange', onFsChange);
     document.addEventListener('webkitfullscreenchange', onFsChange);
@@ -84,7 +86,7 @@ export default function UniversalPlayer({
       document.removeEventListener('fullscreenchange', onFsChange);
       document.removeEventListener('webkitfullscreenchange', onFsChange);
     };
-  }, []);
+  }, [onFullscreenChange]);
 
   const revealControls = useCallback(() => {
     setShowControls(true);
@@ -986,6 +988,9 @@ export default function UniversalPlayer({
           </div>
         </div>
       </div>
+
+      {/* Floating Chat rendered inside fullscreen element so it stays on top of fullscreen video */}
+      {isFullscreen && renderFullscreenOverlay?.()}
     </div>
   );
 }

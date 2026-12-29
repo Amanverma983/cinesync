@@ -40,11 +40,14 @@ export default function MiniChatPortal({
   voice,
 }) {
   const [text, setText] = useState('');
-  const endRef = useRef(null);
+  const listRef = useRef(null);
 
   useEffect(() => {
-    if (!pipWindow) return;
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (!pipWindow || !listRef.current) return;
+    listRef.current.scrollTop = listRef.current.scrollHeight;
+    requestAnimationFrame(() => {
+      if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+    });
   }, [messages.length, pipWindow]);
 
   if (!pipWindow) return null;
@@ -116,7 +119,7 @@ export default function MiniChatPortal({
       </div>
 
       {/* Live Messages */}
-      <div className="flex-1 space-y-2 overflow-y-auto p-3">
+      <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto p-3">
         {messages.length === 0 ? (
           <p className="pt-8 text-center text-[11px] text-zinc-500">
             Floating chat ready — keep watching fullscreen!
@@ -145,7 +148,6 @@ export default function MiniChatPortal({
             );
           })
         )}
-        <div ref={endRef} />
       </div>
 
       {/* Quick Reactions */}

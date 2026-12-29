@@ -38,6 +38,8 @@ export default function ScreenSharePlayer({
   otherParticipants = [],
   onStopSharing,
   reactions = [],
+  renderFullscreenOverlay,
+  onFullscreenChange,
 }) {
   const wrapperRef = useRef(null);
   const videoRef = useRef(null);
@@ -128,7 +130,9 @@ export default function ScreenSharePlayer({
 
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+      const fs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      setIsFullscreen(fs);
+      onFullscreenChange?.(fs);
     };
     document.addEventListener('fullscreenchange', onFsChange);
     document.addEventListener('webkitfullscreenchange', onFsChange);
@@ -136,7 +140,7 @@ export default function ScreenSharePlayer({
       document.removeEventListener('fullscreenchange', onFsChange);
       document.removeEventListener('webkitfullscreenchange', onFsChange);
     };
-  }, []);
+  }, [onFullscreenChange]);
 
   // PRESENTER SIDE: Multi-viewer mesh WebRTC (1 RTCPeerConnection per viewer)
   useEffect(() => {
@@ -618,6 +622,9 @@ export default function ScreenSharePlayer({
             {isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
           </button>
         </div>
+
+        {/* Floating Chat rendered inside fullscreen element so it stays on top of fullscreen stream */}
+        {isFullscreen && renderFullscreenOverlay?.()}
       </div>
 
       {isPresenter && !hasAudioTrack && (

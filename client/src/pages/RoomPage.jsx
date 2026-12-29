@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Check,
+  ChevronDown,
   Copy,
   Crown,
   Link2,
@@ -32,6 +33,7 @@ import UniversalPlayer from '../components/UniversalPlayer.jsx';
 import ScreenSharePlayer from '../components/ScreenSharePlayer.jsx';
 import MediaModal from '../components/MediaModal.jsx';
 import MiniChatPortal, { openFloatingMiniChat, PopoutChatIcon } from '../components/MiniChatPortal.jsx';
+import FloatingChatWidget from '../components/FloatingChatWidget.jsx';
 import { useVoiceChat } from '../hooks/useVoiceChat.js';
 import {
   REACTION_EMOJIS,
@@ -47,13 +49,24 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
   const [socketInstance, setSocketInstance] = useState(null);
   const clockOffsetRef = useRef(0);
   const versionRef = useRef(0);
-  const messagesEndRef = useRef(null);
+  const chatListRef = useRef(null);
+  const chatNearBottomRef = useRef(true);
+  const [showJumpLatest, setShowJumpLatest] = useState(false);
 
   const [pipWindow, setPipWindow] = useState(null);
   const pipWindowRef = useRef(null);
   useEffect(() => {
     pipWindowRef.current = pipWindow;
   }, [pipWindow]);
+
+  const [floatingChatOpen, setFloatingChatOpen] = useState(false);
+  const floatingChatOpenRef = useRef(false);
+  const [unreadFloating, setUnreadFloating] = useState(0);
+  const [playerFullscreen, setPlayerFullscreen] = useState(false);
+  useEffect(() => {
+    floatingChatOpenRef.current = floatingChatOpen;
+    if (floatingChatOpen) setUnreadFloating(0);
+  }, [floatingChatOpen]);
 
   const voice = useVoiceChat({ socket: socketInstance, clientId, notify });
 
@@ -326,8 +339,13 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
     socket.on('chat:message', (msg) => {
       if (!msg) return;
       setMessages((prev) => [...prev.slice(-99), msg]);
-      if (msg.clientId !== clientId && sideTabRef.current !== 'chat') {
-        setUnreadChat((c) => c + 1);
+      if (msg.clientId !== clientId) {
+        if (sideTabRef.current !== 'chat') {
+          setUnreadChat((c) => c + 1);
+        }
+        if (!floatingChatOpenRef.current) {
+          setUnreadFloating((c) => c + 1);
+        }
       }
     });
 
@@ -404,9 +422,37 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
     };
   }, [code, displayName, clientId, flashSyncNote, notify]);
 
+  const scrollSidebarChatToBottom = useCallback((force = false) => {
+    const el = chatListRef.current;
+    if (!el) return;
+    if (force || chatNearBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+      requestAnimationFrame(() => {
+        if (chatListRef.current) {
+          chatListRef.current.scrollTop = chatListRef.current.scrollHeight;
+        }
+      });
+      chatNearBottomRef.current = true;
+      setShowJumpLatest(false);
+    } else {
+      setShowJumpLatest(true);
+    }
+  }, []);
+
+  // Snap to latest message cleanly whenever chat opens or a new message arrives (without scrolling the page)
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, sideTab]);
+    if (sideTab !== 'chat') return;
+    const latest = messages[messages.length - 1];
+    const isMine = latest?.clientId === clientId;
+    scrollSidebarChatToBottom(isMine);
+  }, [messages, sideTab, clientId, scrollSidebarChatToBottom]);
+
+  useEffect(() => {
+    if (sideTab === 'chat') {
+      chatNearBottomRef.current = true;
+      scrollSidebarChatToBottom(true);
+    }
+  }, [sideTab, scrollSidebarChatToBottom]);
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');
@@ -966,6 +1012,20 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                 otherParticipants={otherParticipants}
                 onStopSharing={stopScreenShare}
                 reactions={reactions}
+                onFullscreenChange={setPlayerFullscreen}
+                renderFullscreenOverlay={() => (
+                  <FloatingChatWidget
+                    isFullscreen
+                    isOpen={floatingChatOpen}
+                    onToggleOpen={() => setFloatingChatOpen((prev) => !prev)}
+                    unreadCount={unreadFloating}
+                    messages={messages}
+                    clientId={clientId}
+                    onSendMessage={sendChatText}
+                    onReaction={handleReaction}
+                    voice={voice}
+                  />
+                )}
               />
             ) : (
               <UniversalPlayer
@@ -977,6 +1037,20 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                 onOpenMediaModal={() => setMediaModalOpen(true)}
                 getExpectedTime={getExpectedTime}
                 reactions={reactions}
+                onFullscreenChange={setPlayerFullscreen}
+                renderFullscreenOverlay={() => (
+                  <FloatingChatWidget
+                    isFullscreen
+                    isOpen={floatingChatOpen}
+                    onToggleOpen={() => setFloatingChatOpen((prev) => !prev)}
+                    unreadCount={unreadFloating}
+                    messages={messages}
+                    clientId={clientId}
+                    onSendMessage={sendChatText}
+                    onReaction={handleReaction}
+                    voice={voice}
+                  />
+                )}
               />
             )}
           </div>
@@ -1460,37 +1534,59 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
               </div>
             ) : sideTab === 'chat' ? (
               <>
-                <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
-                  {messages.length === 0 ? (
-                    <div className="flex h-full flex-col items-center justify-center text-center text-xs text-zinc-500">
-                      <MessageSquare className="mb-2 h-6 w-6 text-zinc-600" />
-                      <p>No messages yet.</p>
-                      <p className="mt-0.5 text-[11px]">Private messages stay in this room only.</p>
-                    </div>
-                  ) : (
-                    messages.map((msg) => {
-                      const isMine = msg.clientId === clientId;
-                      return (
-                        <div
-                          key={msg.id}
-                          className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
-                        >
-                          <span className="mb-0.5 px-1 text-[10px] text-zinc-500">
-                            {isMine ? 'You' : msg.senderName}
-                          </span>
+                <div className="relative flex-1 overflow-hidden">
+                  <div
+                    ref={chatListRef}
+                    onScroll={() => {
+                      const el = chatListRef.current;
+                      if (!el) return;
+                      const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+                      chatNearBottomRef.current = nearBottom;
+                      if (nearBottom) setShowJumpLatest(false);
+                    }}
+                    className="h-full space-y-2.5 overflow-y-auto overscroll-contain p-3.5"
+                  >
+                    {messages.length === 0 ? (
+                      <div className="flex h-full flex-col items-center justify-center text-center text-xs text-zinc-500">
+                        <MessageSquare className="mb-2 h-6 w-6 text-zinc-600" />
+                        <p>No messages yet.</p>
+                        <p className="mt-0.5 text-[11px]">Private messages stay in this room only.</p>
+                      </div>
+                    ) : (
+                      messages.map((msg) => {
+                        const isMine = msg.clientId === clientId;
+                        return (
                           <div
-                            className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${isMine
-                                ? 'rounded-br-sm bg-cinema-red text-white'
-                                : 'rounded-bl-sm bg-white/[0.08] text-zinc-100'
-                              }`}
+                            key={msg.id}
+                            className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                           >
-                            {msg.text}
+                            <span className="mb-0.5 px-1 text-[10px] text-zinc-500">
+                              {isMine ? 'You' : msg.senderName}
+                            </span>
+                            <div
+                              className={`max-w-[85%] break-words rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${isMine
+                                  ? 'rounded-br-sm bg-cinema-red text-white'
+                                  : 'rounded-bl-sm bg-white/[0.08] text-zinc-100'
+                                }`}
+                            >
+                              {msg.text}
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {showJumpLatest && (
+                    <button
+                      type="button"
+                      onClick={() => scrollSidebarChatToBottom(true)}
+                      className="absolute bottom-2 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-full bg-cinema-red px-3 py-1 text-[11px] font-semibold text-white shadow-lg"
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" />
+                      Latest messages
+                    </button>
                   )}
-                  <div ref={messagesEndRef} />
                 </div>
 
                 <form
@@ -1560,6 +1656,22 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
         onReaction={handleReaction}
         voice={voice}
       />
+
+      {/* In-Page Floating Chat (works on BOTH Laptop & Phone; rendered inside player when fullscreen) */}
+      {!playerFullscreen && (
+        <FloatingChatWidget
+          isOpen={floatingChatOpen}
+          onToggleOpen={() => setFloatingChatOpen((prev) => !prev)}
+          unreadCount={unreadFloating}
+          messages={messages}
+          clientId={clientId}
+          onSendMessage={sendChatText}
+          onReaction={handleReaction}
+          voice={voice}
+          onPopoutDesktop={handleToggleMiniChat}
+          isPopoutOpen={Boolean(pipWindow)}
+        />
+      )}
     </div>
   );
 }
