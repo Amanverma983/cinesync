@@ -755,10 +755,11 @@ export default function UniversalPlayer({
         <button
           type="button"
           onClick={unlockAudioAndSync}
-          className="absolute right-3 top-12 z-30 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-3.5 py-2 text-[11px] font-semibold text-white shadow-lg backdrop-blur-md transition hover:border-cinema-red/60 hover:bg-cinema-red/90 active:scale-95 sm:right-4 sm:top-12"
+          className="absolute right-2.5 top-2.5 z-30 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/80 px-3 py-1.5 text-[11px] font-semibold text-white shadow-lg backdrop-blur-md transition hover:border-cinema-red/60 hover:bg-cinema-red/90 active:scale-95 sm:right-4 sm:top-12 sm:px-3.5 sm:py-2"
         >
           <Volume2 className="h-3.5 w-3.5 text-cinema-red" />
-          Start with Sound Sync
+          <span className="sm:hidden">Sound Sync</span>
+          <span className="hidden sm:inline">Start with Sound Sync</span>
         </button>
       )}
 
@@ -822,7 +823,7 @@ export default function UniversalPlayer({
           aria-valuenow={Math.floor(currentTime)}
           onClick={handleProgressSeek}
           onTouchEnd={handleProgressSeek}
-          className="group/bar relative mb-2.5 flex h-5 cursor-pointer items-center touch-none"
+          className="group/bar relative mb-2 flex h-7 cursor-pointer items-center touch-none sm:mb-2.5 sm:h-5"
         >
           <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/20 transition-all group-hover/bar:h-2">
             <div
@@ -847,7 +848,7 @@ export default function UniversalPlayer({
               type="button"
               onClick={togglePlay}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-white transition hover:bg-white/10"
+              className="flex h-10 w-10 items-center justify-center rounded-lg text-white transition hover:bg-white/10 active:bg-white/15 sm:h-9 sm:w-9"
             >
               {isPlaying ? (
                 <Pause className="h-5 w-5 fill-current" />
@@ -954,7 +955,7 @@ export default function UniversalPlayer({
               type="button"
               onClick={toggleFullscreen}
               aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-200 transition hover:bg-white/10 hover:text-white"
+              className="flex h-10 w-10 items-center justify-center rounded-lg text-zinc-200 transition hover:bg-white/10 hover:text-white active:bg-white/15 sm:h-8 sm:w-8"
             >
               {isFullscreen ? (
                 <Minimize className="h-4 w-4" />

@@ -109,7 +109,7 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 cinema-grain opacity-60" />
 
       {/* Top Navigation */}
-      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5 sm:px-8 safe-top">
+      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-3.5 sm:px-8 sm:py-5 safe-top">
         <BrandLogo onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} />
         <div className="flex items-center gap-3">
           <span className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-zinc-300 sm:inline-flex">
@@ -130,16 +130,16 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
       </header>
 
       {/* Hero Section */}
-      <main className="relative z-10 mx-auto w-full max-w-6xl px-5 pb-20 pt-8 sm:px-8 sm:pt-14">
-        <div className="grid items-center gap-12 lg:grid-cols-12 lg:gap-10">
+      <main className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-16 pt-3 sm:px-8 sm:pb-20 sm:pt-14">
+        <div className="grid items-center gap-7 lg:grid-cols-12 lg:gap-10">
           {/* Left Hero Copy */}
           <div className="lg:col-span-7 animate-fade-in">
-            <div className="inline-flex items-center gap-2 rounded-full border border-cinema-red/30 bg-cinema-red/10 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-red-200">
-              <Sparkles className="h-3.5 w-3.5 text-cinema-red" />
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-cinema-red/30 bg-cinema-red/10 px-3 py-1 text-[10px] font-semibold tracking-wide text-red-200 sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-xs">
+              <Sparkles className="h-3 w-3 text-cinema-red sm:h-3.5 sm:w-3.5" />
               PRIVATE WATCH PARTY · UP TO 10 VIEWERS
             </div>
 
-            <h1 className="mt-6 font-display text-4xl font-extrabold leading-[1.05] tracking-tight text-white sm:text-6xl">
+            <h1 className="mt-4 font-display text-[32px] font-extrabold leading-[1.08] tracking-tight text-white sm:mt-6 sm:text-6xl sm:leading-[1.05]">
               Movie night,{' '}
               <span className="bg-gradient-to-r from-[#FF3B45] via-[#E50914] to-[#B20710] bg-clip-text text-transparent">
                 perfectly in sync
@@ -147,14 +147,14 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
               together.
             </h1>
 
-            <p className="mt-5 max-w-xl text-base leading-relaxed text-zinc-400 sm:text-lg">
+            <p className="mt-3 max-w-xl text-sm leading-relaxed text-zinc-400 sm:mt-5 sm:text-lg">
               Create an invite-only screening room for 2 to 10 people with full host controls. Share
               direct MP4/WebM links, YouTube videos, or live screen share with audio—approve guests,
               lock rooms, and kick anyone anytime.
             </p>
 
             {/* Quick trust indicators */}
-            <div className="mt-8 grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:gap-5 text-sm text-zinc-300">
+            <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-zinc-300 sm:mt-8 sm:gap-5 sm:text-sm">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-cinema-red" />
                 <span>6-digit private code</span>
@@ -172,7 +172,7 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
 
           {/* Right Action Panel */}
           <div id="room-panel" className="lg:col-span-5 animate-slide-up">
-            <div className="glass-panel rounded-2xl p-6 shadow-card sm:p-7">
+            <div className="glass-panel rounded-2xl p-4 shadow-card sm:p-7">
               {/* Mode Switcher */}
               <div
                 className="grid grid-cols-2 rounded-xl bg-black/50 p-1 border border-white/[0.06]"
@@ -230,7 +230,7 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
                       onChange={(e) => setDisplayName(e.target.value)}
                       placeholder="e.g. Alex"
                       autoComplete="nickname"
-                      className="w-full rounded-xl border border-white/10 bg-black/50 px-4 py-3 text-sm text-white placeholder-zinc-500 transition focus:border-cinema-red/70 focus:outline-none focus:ring-2 focus:ring-cinema-red/25"
+                      className="w-full rounded-xl border border-white/10 bg-black/50 px-4 py-3 text-base text-white placeholder-zinc-500 transition focus:border-cinema-red/70 focus:outline-none focus:ring-2 focus:ring-cinema-red/25 sm:text-sm"
                     />
                   </div>
 
@@ -249,7 +249,7 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
                           key={size}
                           type="button"
                           onClick={() => setMaxUsers(size)}
-                          className={`rounded-xl border py-2 font-mono text-xs font-bold transition ${
+                          className={`rounded-xl border py-2.5 font-mono text-xs font-bold transition ${
                             maxUsers === size
                               ? 'border-cinema-red bg-cinema-red/20 text-white ring-1 ring-cinema-red/40'
                               : 'border-white/10 bg-black/40 text-zinc-400 hover:border-white/25 hover:text-white'
@@ -356,7 +356,7 @@ export default function LandingPage({ onEnterRoom, initialCode = '', initialErro
                       onChange={(e) => setDisplayName(e.target.value)}
                       placeholder="e.g. Sam"
                       autoComplete="nickname"
-                      className="w-full rounded-xl border border-white/10 bg-black/50 px-4 py-3 text-sm text-white placeholder-zinc-500 transition focus:border-cinema-red/70 focus:outline-none focus:ring-2 focus:ring-cinema-red/25"
+                      className="w-full rounded-xl border border-white/10 bg-black/50 px-4 py-3 text-base text-white placeholder-zinc-500 transition focus:border-cinema-red/70 focus:outline-none focus:ring-2 focus:ring-cinema-red/25 sm:text-sm"
                     />
                   </div>
 

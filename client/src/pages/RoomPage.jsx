@@ -76,7 +76,13 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
   const [mediaModalOpen, setMediaModalOpen] = useState(false);
 
   const [sideTab, setSideTab] = useState('chat');
+  const sideTabRef = useRef('chat');
+  const [unreadChat, setUnreadChat] = useState(0);
   const [chatInput, setChatInput] = useState('');
+
+  useEffect(() => {
+    sideTabRef.current = sideTab;
+  }, [sideTab]);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [lastSyncNote, setLastSyncNote] = useState('');
@@ -304,6 +310,9 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
     socket.on('chat:message', (msg) => {
       if (!msg) return;
       setMessages((prev) => [...prev.slice(-99), msg]);
+      if (msg.clientId !== clientId && sideTabRef.current !== 'chat') {
+        setUnreadChat((c) => c + 1);
+      }
     });
 
     socket.on('reaction:burst', (burst) => {
@@ -378,6 +387,17 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, sideTab]);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e) => {
+      if (e.matches) {
+        setSideTab((prev) => (prev === 'viewers' ? 'chat' : prev));
+      }
+    };
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
 
   // Emit local player actions to server
   const handleUserAction = useCallback((actionPayload) => {
@@ -724,54 +744,49 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
       />
 
       {/* Top Room Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-cinema-black/85 backdrop-blur-xl safe-top">
-        <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <BrandLogo size="sm" onClick={handleLeave} />
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-cinema-black/90 backdrop-blur-xl safe-top">
+        <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-2 px-3 py-2.5 sm:px-6 sm:py-3">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <BrandLogo size="sm" compactMobile onClick={handleLeave} />
 
             {/* Room Code Pill + Copy */}
-            <div className="flex items-center rounded-xl border border-white/10 bg-cinema-surface pl-2.5 pr-1 py-1">
-              <span className="mr-1.5 hidden text-[10px] font-semibold uppercase tracking-wider text-zinc-500 sm:inline">
+            <button
+              type="button"
+              onClick={handleCopyCode}
+              title="Tap to copy 6-digit room code"
+              className="flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-cinema-surface px-2.5 py-1.5 transition hover:border-white/25 active:scale-95"
+            >
+              <span className="hidden text-[10px] font-semibold uppercase tracking-wider text-zinc-500 sm:inline">
                 Room
               </span>
-              <span className="font-mono text-sm font-bold tracking-[0.16em] text-white">
+              <span className="font-mono text-xs font-bold tracking-[0.14em] text-white sm:text-sm sm:tracking-[0.16em]">
                 {code}
               </span>
-              <button
-                type="button"
-                onClick={handleCopyCode}
-                title="Copy 6-digit room code"
-                className="ml-1.5 flex h-7 items-center gap-1 rounded-lg bg-white/[0.06] px-2 text-[11px] font-medium text-zinc-200 transition hover:bg-white/15 hover:text-white"
-              >
-                {copiedCode ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-                <span className="hidden sm:inline">{copiedCode ? 'Copied' : 'Copy'}</span>
-              </button>
-            </div>
+              {copiedCode ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 text-zinc-400" />
+              )}
+            </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {/* Live Partner Connection Badge */}
             <div
-              className={`hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium md:inline-flex ${
-                partner?.connected
+              className={`hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium md:inline-flex ${partner?.connected
                   ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
                   : partner?.reconnecting
                     ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
                     : 'border-white/10 bg-white/[0.04] text-zinc-300'
-              }`}
+                }`}
             >
               <span
-                className={`h-2 w-2 rounded-full ${
-                  partner?.connected
+                className={`h-2 w-2 rounded-full ${partner?.connected
                     ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
                     : partner?.reconnecting
                       ? 'bg-amber-400 animate-pulse'
                       : 'bg-zinc-500'
-                }`}
+                  }`}
               />
               {connectedOthersCount > 1
                 ? `${connectedOthersCount} others connected (${participants.length}/${roomSettings.maxUsers})`
@@ -816,13 +831,13 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
       </header>
 
       {/* Main Theater Grid */}
-      <main className="relative z-10 mx-auto grid w-full max-w-[1440px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-12">
+      <main className="relative z-10 mx-auto grid w-full max-w-[1440px] gap-3 px-3 py-3 sm:gap-5 sm:px-6 sm:py-5 lg:grid-cols-12">
         {/* Left: Video Player & URL Bar */}
-        <section className="space-y-4 lg:col-span-8 xl:col-span-9">
+        <section className="space-y-2.5 sm:space-y-4 lg:col-span-8 xl:col-span-9">
           {/* Quick URL Bar */}
           <form
             onSubmit={handleQuickLoad}
-            className="flex flex-col gap-2 rounded-2xl border border-white/[0.08] bg-cinema-surface/80 p-2.5 sm:flex-row sm:items-center"
+            className="flex flex-col gap-2 rounded-2xl border border-white/[0.08] bg-cinema-surface/80 p-2 sm:flex-row sm:items-center sm:p-2.5"
           >
             <div className="relative flex-1">
               <Tv className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
@@ -830,8 +845,8 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                 type="text"
                 value={quickUrl}
                 onChange={(e) => setQuickUrl(e.target.value)}
-                placeholder="Paste MP4, WebM, YouTube, or embeddable URL…"
-                className="w-full rounded-xl bg-black/50 py-2.5 pl-9 pr-3 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cinema-red/35"
+                placeholder="Paste MP4, WebM, YouTube URL…"
+                className="w-full rounded-xl bg-black/50 py-2 pl-9 pr-3 text-base text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cinema-red/35 sm:py-2.5 sm:text-sm"
               />
             </div>
             <div className="flex items-center gap-2">
@@ -910,8 +925,8 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
           )}
 
           {/* Player Footer Strip: Sync Status & Quick Reactions */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-cinema-surface/70 px-4 py-2.5">
-            <div className="flex flex-wrap items-center gap-3 text-xs">
+          <div className="flex flex-col gap-2 rounded-2xl border border-white/[0.07] bg-cinema-surface/70 px-3 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-4 sm:py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:justify-start sm:gap-3">
               <span className="inline-flex items-center gap-1.5 text-zinc-300">
                 {connected ? (
                   <Wifi className="h-3.5 w-3.5 text-emerald-400" />
@@ -930,7 +945,7 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                 <button
                   type="button"
                   onClick={handleRequestSync}
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-white/10 hover:text-white"
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-white/10 hover:text-white active:scale-95"
                 >
                   <RefreshCw className="h-3 w-3" />
                   Resync
@@ -944,15 +959,15 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
               )}
             </div>
 
-            {/* Floating Reactions Bar */}
-            <div className="flex items-center gap-1">
+            {/* Floating Reactions Bar (single-row horizontal scroll on tiny phones) */}
+            <div className="flex items-center justify-between gap-1 overflow-x-auto no-scrollbar sm:justify-end">
               {REACTION_EMOJIS.map((emoji) => (
                 <button
                   key={emoji}
                   type="button"
                   onClick={() => handleReaction(emoji)}
                   title={`Send ${emoji}`}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-base transition hover:scale-125 hover:bg-white/10 active:scale-95"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.03] text-lg transition hover:scale-125 hover:bg-white/10 active:scale-90 sm:h-8 sm:w-8 sm:bg-transparent sm:text-base"
                 >
                   {emoji}
                 </button>
@@ -960,39 +975,51 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
             </div>
           </div>
 
-          {/* Mobile Partner Status Card (visible under lg) */}
-          <div className="flex items-center justify-between rounded-2xl border border-white/[0.07] bg-cinema-surface/70 px-4 py-3 md:hidden">
-            <div className="flex items-center gap-2.5">
-              <span
-                className={`h-2.5 w-2.5 rounded-full ${
-                  partner?.connected
-                    ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
-                    : partner?.reconnecting
-                      ? 'bg-amber-400 animate-pulse'
-                      : 'bg-zinc-600'
-                }`}
-              />
-              <span className="text-xs font-medium text-zinc-200">
-                {connectedOthersCount > 1
-                  ? `${connectedOthersCount} others watching with you`
-                  : partner?.connected
-                    ? `${partner.name} is watching with you`
-                    : partner?.reconnecting
-                      ? `${partner.name} is reconnecting…`
-                      : 'Waiting for viewers to join'}
-              </span>
+          {/* Pending Requests Banner peeks automatically on mobile too (Host Only) */}
+          {isHost && pendingRequests.length > 0 && (
+            <div className="rounded-2xl border border-cinema-red/40 bg-[#1a0b0e]/95 p-3 shadow-red-sm lg:hidden">
+              <div className="mb-2 flex items-center justify-between text-xs font-semibold text-red-200">
+                <span className="inline-flex items-center gap-1.5">
+                  <ShieldCheck className="h-3.5 w-3.5 text-cinema-red" />
+                  {pendingRequests.length} Join Request{pendingRequests.length > 1 ? 's' : ''}
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {pendingRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/45 px-3 py-2"
+                  >
+                    <span className="truncate text-xs font-semibold text-white">{req.name}</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleApproveRequest(req.id)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white active:scale-95"
+                      >
+                        <UserCheck className="h-3 w-3" />
+                        Allow
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRejectRequest(req.id)}
+                        className="inline-flex items-center justify-center rounded-lg border border-red-500/35 bg-red-500/15 p-1.5 text-red-300 active:scale-95"
+                      >
+                        <UserX className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
-            <span className="font-mono text-xs text-zinc-400">
-              {participants.length}/{roomSettings.maxUsers}
-            </span>
-          </div>
+          )}
         </section>
 
         {/* Right Sidebar: Viewers, Host Controls, Private Chat & Activity */}
         <aside className="flex flex-col gap-4 lg:col-span-4 xl:col-span-3">
-          {/* Pending Join Requests Card (Host Only) */}
+          {/* Desktop Pending Join Requests Card (Host Only) */}
           {isHost && pendingRequests.length > 0 && (
-            <div className="rounded-2xl border border-cinema-red/40 bg-[#1a0b0e]/90 p-4 shadow-red-sm">
+            <div className="hidden rounded-2xl border border-cinema-red/40 bg-[#1a0b0e]/90 p-4 shadow-red-sm lg:block">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-red-200">
                   <ShieldCheck className="h-3.5 w-3.5 text-cinema-red" />
@@ -1034,8 +1061,8 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
             </div>
           )}
 
-          {/* Private Room Viewers & Host Controls */}
-          <div className="rounded-2xl border border-white/[0.08] bg-cinema-surface/80 p-4">
+          {/* Desktop Private Room Viewers & Host Controls (on mobile this lives inside the Viewers tab!) */}
+          <div className="hidden rounded-2xl border border-white/[0.08] bg-cinema-surface/80 p-4 lg:block">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 <Users className="h-3.5 w-3.5 text-cinema-red" />
@@ -1055,11 +1082,10 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                 <button
                   type="button"
                   onClick={handleToggleLock}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition ${
-                    roomSettings.locked
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition ${roomSettings.locked
                       ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
                       : 'border-white/10 bg-black/30 text-zinc-300 hover:border-white/25 hover:text-white'
-                  }`}
+                    }`}
                 >
                   {roomSettings.locked ? (
                     <Lock className="h-3 w-3" />
@@ -1071,11 +1097,10 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                 <button
                   type="button"
                   onClick={handleToggleApproval}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition ${
-                    roomSettings.approvalRequired
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition ${roomSettings.approvalRequired
                       ? 'border-cinema-red/45 bg-cinema-red/15 text-red-200'
                       : 'border-white/10 bg-black/30 text-zinc-300 hover:border-white/25 hover:text-white'
-                  }`}
+                    }`}
                 >
                   <ShieldCheck className="h-3 w-3" />
                   {roomSettings.approvalRequired ? 'Lobby ON' : 'Approval'}
@@ -1091,11 +1116,10 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <div
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                        p.isSelf
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${p.isSelf
                           ? 'bg-cinema-red/20 text-cinema-red ring-1 ring-cinema-red/40'
                           : 'bg-white/10 text-white ring-1 ring-white/20'
-                      }`}
+                        }`}
                     >
                       {(p.name || 'V').charAt(0).toUpperCase()}
                     </div>
@@ -1127,11 +1151,10 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                       </button>
                     )}
                     <span
-                      className={`h-2 w-2 rounded-full ${
-                        p.connected
+                      className={`h-2 w-2 rounded-full ${p.connected
                           ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
                           : 'bg-amber-400 animate-pulse'
-                      }`}
+                        }`}
                       title={p.connected ? 'Connected' : 'Reconnecting'}
                     />
                   </div>
@@ -1162,36 +1185,143 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
             </div>
           </div>
 
-          {/* Private Chat / Sync Log Drawer */}
-          <div className="flex h-[360px] flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-cinema-surface/80 lg:h-[calc(100vh-290px)] lg:min-h-[340px]">
-            <div className="grid grid-cols-2 border-b border-white/[0.07] p-1">
+          {/* Tabbed Panel: Chat | Viewers (mobile) | Activity */}
+          <div className="flex h-[380px] flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-cinema-surface/80 sm:h-[420px] lg:h-[calc(100vh-290px)] lg:min-h-[340px]">
+            <div className="grid grid-cols-3 border-b border-white/[0.07] p-1 lg:grid-cols-2">
               <button
                 type="button"
-                onClick={() => setSideTab('chat')}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
-                  sideTab === 'chat'
+                onClick={() => {
+                  setSideTab('chat');
+                  setUnreadChat(0);
+                }}
+                className={`relative inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition lg:py-2 ${sideTab === 'chat'
                     ? 'bg-cinema-elevated text-white'
                     : 'text-zinc-400 hover:text-white'
-                }`}
+                  }`}
               >
                 <MessageSquare className="h-3.5 w-3.5" />
                 Chat
+                {sideTab !== 'chat' && unreadChat > 0 && (
+                  <span className="h-2 w-2 rounded-full bg-cinema-red" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSideTab('viewers')}
+                className={`relative inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition lg:hidden ${sideTab === 'viewers'
+                    ? 'bg-cinema-elevated text-white'
+                    : 'text-zinc-400 hover:text-white'
+                  }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>
+                  {participants.length}/{roomSettings.maxUsers}
+                </span>
+                {isHost && pendingRequests.length > 0 && (
+                  <span className="h-2 w-2 rounded-full bg-cinema-red animate-pulse" />
+                )}
               </button>
               <button
                 type="button"
                 onClick={() => setSideTab('activity')}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
-                  sideTab === 'activity'
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition lg:py-2 ${sideTab === 'activity'
                     ? 'bg-cinema-elevated text-white'
                     : 'text-zinc-400 hover:text-white'
-                }`}
+                  }`}
               >
                 <Activity className="h-3.5 w-3.5" />
                 Activity
               </button>
             </div>
 
-            {sideTab === 'chat' ? (
+            {sideTab === 'viewers' ? (
+              <div className="flex-1 space-y-3 overflow-y-auto p-3.5 lg:hidden">
+                {isHost && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleToggleLock}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition active:scale-95 ${roomSettings.locked
+                          ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                          : 'border-white/10 bg-black/30 text-zinc-300'
+                        }`}
+                    >
+                      {roomSettings.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                      {roomSettings.locked ? 'Locked' : 'Lock Room'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleApproval}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition active:scale-95 ${roomSettings.approvalRequired
+                          ? 'border-cinema-red/45 bg-cinema-red/15 text-red-200'
+                          : 'border-white/10 bg-black/30 text-zinc-300'
+                        }`}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      {roomSettings.approvalRequired ? 'Lobby ON' : 'Approval'}
+                    </button>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  {participants.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-black/35 px-3 py-2.5"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${p.isSelf
+                              ? 'bg-cinema-red/20 text-cinema-red ring-1 ring-cinema-red/40'
+                              : 'bg-white/10 text-white ring-1 ring-white/20'
+                            }`}
+                        >
+                          {(p.name || 'V').charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="flex items-center gap-1 truncate text-xs font-semibold text-white">
+                            <span className="truncate">{p.name}</span>
+                            {p.role === 'host' && <Crown className="h-3 w-3 shrink-0 text-amber-400" />}
+                            {p.isSelf && <span className="shrink-0 font-normal text-zinc-400">(You)</span>}
+                          </p>
+                          <p className="text-[10px] uppercase tracking-wider text-zinc-500">
+                            {p.connected ? (p.role === 'host' ? 'Host · Online' : 'Viewer · Online') : 'Reconnecting…'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {isHost && !p.isSelf && (
+                          <button
+                            type="button"
+                            onClick={() => handleKickViewer(p.id, p.name)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-red-200 active:scale-95"
+                          >
+                            <UserMinus className="h-3 w-3" />
+                            Kick
+                          </button>
+                        )}
+                        <span
+                          className={`h-2.5 w-2.5 rounded-full ${p.connected ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' : 'bg-amber-400 animate-pulse'
+                            }`}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  {participants.length < roomSettings.maxUsers && (
+                    <button
+                      type="button"
+                      onClick={handleCopyLink}
+                      className="flex w-full items-center justify-between rounded-xl border border-dashed border-white/15 bg-white/[0.02] px-3 py-2.5 text-left active:scale-[0.99]"
+                    >
+                      <span className="text-xs font-medium text-zinc-300">
+                        + Invite friends ({roomSettings.maxUsers - participants.length} open)
+                      </span>
+                      <Copy className="h-3.5 w-3.5 text-zinc-400" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : sideTab === 'chat' ? (
               <>
                 <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
                   {messages.length === 0 ? (
@@ -1212,11 +1342,10 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                             {isMine ? 'You' : msg.senderName}
                           </span>
                           <div
-                            className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
-                              isMine
+                            className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${isMine
                                 ? 'rounded-br-sm bg-cinema-red text-white'
                                 : 'rounded-bl-sm bg-white/[0.08] text-zinc-100'
-                            }`}
+                              }`}
                           >
                             {msg.text}
                           </div>
@@ -1236,16 +1365,16 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                     maxLength={500}
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="Send a whisper…"
-                    className="flex-1 rounded-xl bg-black/50 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cinema-red/35"
+                    placeholder="Send a message…"
+                    className="flex-1 rounded-xl bg-black/50 px-3 py-2 text-base text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-cinema-red/35 sm:text-xs"
                   />
                   <button
                     type="submit"
                     disabled={!chatInput.trim()}
                     aria-label="Send message"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-cinema-red text-white transition hover:brightness-110 disabled:opacity-40"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cinema-red text-white transition hover:brightness-110 active:scale-95 disabled:opacity-40 sm:h-8 sm:w-8"
                   >
-                    <Send className="h-3.5 w-3.5" />
+                    <Send className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                   </button>
                 </form>
               </>

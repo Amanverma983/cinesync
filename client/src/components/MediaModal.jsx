@@ -56,13 +56,14 @@ export default function MediaModal({ isOpen, onClose, onSelectMedia }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-fade-in-fast"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 backdrop-blur-md animate-fade-in-fast sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="glass-panel relative w-full max-w-xl rounded-2xl p-6 shadow-card animate-slide-up"
+        className="glass-panel relative max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl p-5 pb-7 shadow-card animate-slide-up sm:rounded-2xl sm:p-6 safe-bottom"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20 sm:hidden" aria-hidden="true" />
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="font-display text-xl font-bold text-white">Load Media URL</h2>
@@ -92,7 +93,7 @@ export default function MediaModal({ isOpen, onClose, onSelectMedia }) {
                 if (error) setError('');
               }}
               placeholder="https://example.com/movie.mp4 or YouTube URL"
-              className="w-full rounded-xl border border-white/12 bg-black/60 py-3 pl-10 pr-4 text-sm text-white placeholder-zinc-500 transition focus:border-cinema-red/70 focus:outline-none focus:ring-2 focus:ring-cinema-red/25"
+              className="w-full rounded-xl border border-white/12 bg-black/60 py-3 pl-10 pr-4 text-base text-white placeholder-zinc-500 transition focus:border-cinema-red/70 focus:outline-none focus:ring-2 focus:ring-cinema-red/25 sm:text-sm"
             />
           </div>
 
