@@ -428,7 +428,7 @@ export default function UniversalPlayer({
   // Empty cinema state
   if (!media) {
     return (
-      <div className="relative flex min-h-[250px] aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-none border-y border-white/[0.08] bg-[#0a0a0f] px-5 text-center shadow-card sm:min-h-0 sm:rounded-2xl sm:border sm:px-6">
+      <div className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0a0a0f] px-5 text-center shadow-card sm:px-6">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(229,9,20,0.14),transparent_65%)]"
@@ -461,7 +461,7 @@ export default function UniversalPlayer({
   // Unsupported / DRM / Embed-blocked state
   if (media.embedBlocked || media.type === 'unsupported' || media.type === 'embed-blocked') {
     return (
-      <div className="relative flex min-h-[250px] aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-none border-y border-red-500/30 bg-[#10080a] px-5 py-6 text-center shadow-card sm:min-h-0 sm:rounded-2xl sm:border sm:px-6 sm:py-8">
+      <div className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-red-500/30 bg-[#10080a] px-5 py-6 text-center shadow-card sm:px-6 sm:py-8">
         <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-red-500/15 text-red-400 ring-1 ring-red-500/25">
           <ShieldAlert className="h-7 w-7" />
         </div>
@@ -559,7 +559,7 @@ export default function UniversalPlayer({
           </div>
         )}
 
-        <div className="relative min-h-[250px] aspect-video w-full overflow-hidden rounded-none border-y border-white/[0.08] bg-black shadow-card sm:min-h-0 sm:rounded-2xl sm:border">
+        <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-card">
           <iframe
             src={media.embedUrl || media.sourceUrl}
             title={media.title || 'Embedded media'}
@@ -597,7 +597,7 @@ export default function UniversalPlayer({
       onMouseMove={revealControls}
       onTouchStart={revealControls}
       onMouseLeave={() => isPlaying && setShowControls(false)}
-      className="group relative min-h-[240px] aspect-video w-full select-none overflow-hidden rounded-none border-y border-white/[0.08] bg-black shadow-card sm:min-h-0 sm:rounded-2xl sm:border"
+      className="group relative aspect-video w-full select-none overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-card"
     >
       <video
         ref={videoRef}

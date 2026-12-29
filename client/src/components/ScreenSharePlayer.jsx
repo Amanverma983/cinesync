@@ -416,7 +416,7 @@ export default function ScreenSharePlayer({
     <div className="space-y-2.5">
       <div
         ref={wrapperRef}
-        className="relative min-h-[240px] aspect-video w-full overflow-hidden rounded-none border-y border-cinema-red/35 bg-black shadow-card sm:min-h-0 sm:rounded-2xl sm:border"
+        className="relative aspect-video w-full overflow-hidden rounded-2xl border border-cinema-red/35 bg-black shadow-card"
       >
         <video
           ref={videoRef}

@@ -295,7 +295,7 @@ export default function YouTubeSyncPlayer({
 
   if (embedError) {
     return (
-      <div className="flex min-h-[240px] aspect-video w-full flex-col items-center justify-center rounded-none border-y border-red-500/25 bg-[#0e080a] px-6 text-center sm:min-h-0 sm:rounded-2xl sm:border">
+      <div className="flex aspect-video w-full flex-col items-center justify-center rounded-2xl border border-red-500/25 bg-[#0e080a] px-6 text-center">
         <div className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/15 text-red-400">
           <AlertTriangle className="h-6 w-6" />
         </div>
@@ -323,7 +323,7 @@ export default function YouTubeSyncPlayer({
   }
 
   return (
-    <div className="relative min-h-[240px] aspect-video w-full overflow-hidden rounded-none border-y border-white/[0.08] bg-black shadow-card sm:min-h-0 sm:rounded-2xl sm:border">
+    <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-black shadow-card">
       <div ref={containerRef} className="h-full w-full" />
 
       {!ready && (

@@ -884,7 +884,7 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
       </header>
 
       {/* Main Theater Grid */}
-      <main className="relative z-10 mx-auto grid w-full max-w-[1440px] gap-3 px-3 pb-4 pt-0 sm:gap-5 sm:px-6 sm:py-5 lg:grid-cols-12">
+      <main className="relative z-10 mx-auto grid w-full max-w-[1440px] gap-3 px-3 py-3 sm:gap-5 sm:px-6 sm:py-5 lg:grid-cols-12">
         {/* Left: Video Player & URL Bar */}
         <section className="flex flex-col gap-2.5 sm:gap-4 lg:col-span-8 xl:col-span-9">
           {/* Quick URL Bar (below video on mobile for huge edge-to-edge player, above on desktop) */}
@@ -954,8 +954,8 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
             </div>
           </form>
 
-          {/* Video Stage: Edge-to-edge on mobile for maximum cinematic playing screen */}
-          <div className="order-1 -mx-3 sm:order-2 sm:mx-0">
+          {/* Video Stage */}
+          <div className="order-1 sm:order-2">
             {screenShare.active ? (
               <ScreenSharePlayer
                 socket={socketRef.current}
