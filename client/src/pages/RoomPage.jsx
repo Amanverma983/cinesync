@@ -9,8 +9,11 @@ import {
   Lock,
   LogOut,
   MessageSquare,
+  Mic,
+  MicOff,
   MonitorUp,
   MonitorX,
+  PhoneOff,
   RefreshCw,
   Send,
   ShieldCheck,
@@ -28,6 +31,8 @@ import BrandLogo from '../components/BrandLogo.jsx';
 import UniversalPlayer from '../components/UniversalPlayer.jsx';
 import ScreenSharePlayer from '../components/ScreenSharePlayer.jsx';
 import MediaModal from '../components/MediaModal.jsx';
+import MiniChatPortal, { openFloatingMiniChat, PopoutChatIcon } from '../components/MiniChatPortal.jsx';
+import { useVoiceChat } from '../hooks/useVoiceChat.js';
 import {
   REACTION_EMOJIS,
   apiRequest,
@@ -39,9 +44,18 @@ import { createSyncSocket } from '../lib/socket.js';
 
 export default function RoomPage({ code, displayName, clientId, onLeaveRoom, notify }) {
   const socketRef = useRef(null);
+  const [socketInstance, setSocketInstance] = useState(null);
   const clockOffsetRef = useRef(0);
   const versionRef = useRef(0);
   const messagesEndRef = useRef(null);
+
+  const [pipWindow, setPipWindow] = useState(null);
+  const pipWindowRef = useRef(null);
+  useEffect(() => {
+    pipWindowRef.current = pipWindow;
+  }, [pipWindow]);
+
+  const voice = useVoiceChat({ socket: socketInstance, clientId, notify });
 
   const [joining, setJoining] = useState(true);
   const [waitingApproval, setWaitingApproval] = useState(false);
@@ -124,9 +138,11 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
   useEffect(() => {
     const socket = createSyncSocket();
     socketRef.current = socket;
+    setSocketInstance(socket);
 
     const applyRoomSnapshot = (room, socket) => {
       setParticipants(room.participants || []);
+      voice.setVoiceMembers(room.voiceMembers || []);
       setPendingRequests(room.pendingRequests || []);
       setRoomSettings({
         maxUsers: room.maxUsers || 2,
@@ -379,8 +395,12 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
         localScreenStreamRef.current.getTracks().forEach((t) => t.stop());
         localScreenStreamRef.current = null;
       }
+      if (pipWindowRef.current && !pipWindowRef.current.closed) {
+        pipWindowRef.current.close();
+      }
       socket.disconnect();
       socketRef.current = null;
+      setSocketInstance(null);
     };
   }, [code, displayName, clientId, flashSyncNote, notify]);
 
@@ -514,17 +534,44 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
     }
   };
 
+  const sendChatText = useCallback(
+    (rawText) => {
+      const text = String(rawText || '').trim();
+      if (!text) return;
+      const socket = socketRef.current;
+      if (!socket?.connected) {
+        notify?.('Reconnecting… message not sent.', 'error');
+        return;
+      }
+      socket.emit('chat:send', { text });
+    },
+    [notify]
+  );
+
   const handleSendChat = (e) => {
     e.preventDefault();
     const text = chatInput.trim();
     if (!text) return;
-    const socket = socketRef.current;
-    if (!socket?.connected) {
-      notify?.('Reconnecting… message not sent.', 'error');
+    setChatInput('');
+    sendChatText(text);
+  };
+
+  const handleToggleMiniChat = async () => {
+    if (pipWindow && !pipWindow.closed) {
+      pipWindow.close();
+      setPipWindow(null);
       return;
     }
-    setChatInput('');
-    socket.emit('chat:send', { text });
+    const win = await openFloatingMiniChat({
+      title: `CineSync #${code}`,
+      onClose: () => setPipWindow(null),
+    });
+    if (!win) {
+      notify?.('Pop-out blocked by browser. Allow pop-ups for floating chat.', 'error');
+      return;
+    }
+    setPipWindow(win);
+    notify?.('Floating Mini Chat opened — watch fullscreen without switching tabs!', 'success');
   };
 
   const handleReaction = (emoji) => {
@@ -652,6 +699,11 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
   };
 
   const handleLeave = () => {
+    voice.forceCleanupVoice();
+    if (pipWindowRef.current && !pipWindowRef.current.closed) {
+      pipWindowRef.current.close();
+      setPipWindow(null);
+    }
     if (localScreenStreamRef.current) {
       localScreenStreamRef.current.getTracks().forEach((t) => t.stop());
       localScreenStreamRef.current = null;
@@ -954,6 +1006,82 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                 </button>
               )}
 
+              {/* Live Voice Call Controls */}
+              {voice.inVoice ? (
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={voice.toggleMute}
+                    title={voice.isMuted ? 'Unmute Microphone' : 'Mute Microphone'}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition active:scale-95 ${
+                      voice.isMuted
+                        ? 'border-red-500/40 bg-red-500/20 text-red-200'
+                        : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                    }`}
+                  >
+                    {voice.isMuted ? (
+                      <MicOff className="h-3 w-3" />
+                    ) : (
+                      <Mic className="h-3 w-3 animate-pulse" />
+                    )}
+                    {voice.isMuted ? 'Muted' : 'Mic ON'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={voice.leaveVoice}
+                    title="Leave Voice Call"
+                    className="inline-flex items-center justify-center rounded-lg border border-red-500/35 bg-red-600/80 px-2 py-1 text-[11px] text-white transition hover:bg-red-500 active:scale-95"
+                  >
+                    <PhoneOff className="h-3 w-3" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={voice.joinVoice}
+                  disabled={voice.joiningVoice}
+                  title="Talk live with your friends while watching"
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition hover:border-emerald-500/45 hover:bg-emerald-500/15 hover:text-emerald-200 active:scale-95 disabled:opacity-50"
+                >
+                  {voice.joiningVoice ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Mic className="h-3 w-3 text-emerald-400" />
+                  )}
+                  Voice
+                  {voice.voiceMembers.length > 0 && (
+                    <span className="ml-0.5 rounded-full bg-emerald-500/25 px-1.5 font-mono text-[10px] text-emerald-300">
+                      {voice.voiceMembers.length}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              {voice.audioBlocked && (
+                <button
+                  type="button"
+                  onClick={voice.unlockVoiceAudio}
+                  className="inline-flex items-center gap-1 rounded-lg bg-cinema-red px-2.5 py-1 text-[11px] font-semibold text-white"
+                >
+                  Tap to Hear Voice
+                </button>
+              )}
+
+              {/* Floating Always-On-Top Mini Chat (Desktop Chrome/Edge PiP + popup fallback) */}
+              <button
+                type="button"
+                onClick={handleToggleMiniChat}
+                title="Open floating always-on-top Mini Chat over fullscreen video"
+                className={`hidden items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition sm:inline-flex ${
+                  pipWindow
+                    ? 'border-cinema-red/50 bg-cinema-red/20 text-red-200'
+                    : 'border-white/12 bg-white/[0.05] text-zinc-200 hover:border-white/25 hover:text-white'
+                }`}
+              >
+                <PopoutChatIcon active={Boolean(pipWindow)} />
+                {pipWindow ? 'Close Mini Chat' : 'Mini Chat'}
+              </button>
+
               {lastSyncNote && (
                 <span className="rounded-full bg-cinema-red/15 px-2.5 py-0.5 text-[11px] font-medium text-red-200 animate-fade-in-fast">
                   {lastSyncNote}
@@ -1130,6 +1258,9 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                         <span className="truncate">{p.name}</span>
                         {p.role === 'host' && (
                           <Crown className="h-3 w-3 shrink-0 text-amber-400" title="Host" />
+                        )}
+                        {voice.voiceMembers.includes(p.id) && (
+                          <Mic className="h-3 w-3 shrink-0 text-emerald-400" title="In Voice Chat" />
                         )}
                         {p.isSelf && (
                           <span className="shrink-0 font-normal text-zinc-400">(You)</span>
@@ -1410,6 +1541,20 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
         isOpen={mediaModalOpen}
         onClose={() => setMediaModalOpen(false)}
         onSelectMedia={handleSelectMedia}
+      />
+
+      <MiniChatPortal
+        pipWindow={pipWindow}
+        onClose={() => {
+          if (pipWindow && !pipWindow.closed) pipWindow.close();
+          setPipWindow(null);
+        }}
+        code={code}
+        clientId={clientId}
+        messages={messages}
+        onSendMessage={sendChatText}
+        onReaction={handleReaction}
+        voice={voice}
       />
     </div>
   );

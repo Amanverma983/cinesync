@@ -66,6 +66,8 @@ class RoomStore {
         hostName: null,
         startedAt: null,
       },
+      /** @type {Set<string>} clientIds currently in voice chat */
+      voiceMembers: new Set(),
       messages: [],
       activity: [
         {
@@ -180,6 +182,7 @@ class RoomStore {
   banAndRemoveParticipant(room, targetClientId) {
     const participant = room.participants.get(targetClientId);
     room.pendingRequests.delete(targetClientId);
+    room.voiceMembers.delete(targetClientId);
     room.bannedClientIds.add(targetClientId);
     if (participant) {
       room.participants.delete(targetClientId);
@@ -260,6 +263,7 @@ class RoomStore {
     }
 
     room.participants.delete(clientId);
+    room.voiceMembers.delete(clientId);
     room.lastActivityAt = Date.now();
 
     // Transfer host role if the other participant is still present
@@ -405,6 +409,7 @@ class RoomStore {
       role: p.role,
       connected: p.connected,
       isSelf: p.clientId === viewerClientId,
+      inVoice: room.voiceMembers.has(p.clientId),
       joinedAt: p.joinedAt,
       reconnecting: !p.connected && Boolean(p.disconnectedAt),
     }));
@@ -418,6 +423,7 @@ class RoomStore {
       locked: room.locked,
       approvalRequired: room.approvalRequired,
       participants,
+      voiceMembers: Array.from(room.voiceMembers),
       pendingRequests: isHostViewer ? this.serializePending(room) : [],
       media: room.media,
       playback: this.getComputedPlayback(room),

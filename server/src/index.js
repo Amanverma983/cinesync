@@ -670,6 +670,8 @@ io.on('connection', (socket) => {
 
     io.to(ctx.room.code).emit('room:activity', activity);
     io.to(ctx.room.code).emit('screen:viewer-left', { viewerClientId: targetClientId });
+    io.to(ctx.room.code).emit('voice:peer-left', { clientId: targetClientId });
+    io.to(ctx.room.code).emit('voice:members', Array.from(ctx.room.voiceMembers));
     broadcastRoomPresence(ctx.room);
     emitPendingToHost(ctx.room);
     callback({ ok: true });
@@ -801,6 +803,70 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Live Voice Call signaling (kept strictly separate from screen-share webrtc:* events)
+  socket.on('voice:join', (callback = () => {}) => {
+    const ctx = getValidatedRoomMembership(socket);
+    if (!ctx) return callback({ ok: false, error: 'Not in an active room.' });
+
+    ctx.room.voiceMembers.add(ctx.participant.clientId);
+    const members = Array.from(ctx.room.voiceMembers);
+    const activity = roomStore.addActivity(ctx.room, {
+      type: 'voice',
+      text: `${ctx.participant.name} joined voice chat`,
+    });
+
+    io.to(ctx.room.code).emit('voice:members', members);
+    socket.to(ctx.room.code).emit('voice:peer-joined', {
+      clientId: ctx.participant.clientId,
+      name: ctx.participant.name,
+    });
+    io.to(ctx.room.code).emit('room:activity', activity);
+    broadcastRoomPresence(ctx.room);
+    callback({ ok: true, members });
+  });
+
+  socket.on('voice:leave', (callback = () => {}) => {
+    const ctx = getValidatedRoomMembership(socket);
+    if (!ctx) return callback({ ok: false });
+
+    const wasInVoice = ctx.room.voiceMembers.delete(ctx.participant.clientId);
+    if (wasInVoice) {
+      io.to(ctx.room.code).emit('voice:members', Array.from(ctx.room.voiceMembers));
+      socket.to(ctx.room.code).emit('voice:peer-left', {
+        clientId: ctx.participant.clientId,
+      });
+      broadcastRoomPresence(ctx.room);
+    }
+    callback({ ok: true });
+  });
+
+  socket.on('voice:offer', (payload = {}) => {
+    const ctx = getValidatedRoomMembership(socket);
+    if (!ctx || !payload?.sdp || !payload?.targetClientId) return;
+    emitToClientInRoom(ctx.room, String(payload.targetClientId), 'voice:offer', {
+      sdp: payload.sdp,
+      originClientId: ctx.participant.clientId,
+    });
+  });
+
+  socket.on('voice:answer', (payload = {}) => {
+    const ctx = getValidatedRoomMembership(socket);
+    if (!ctx || !payload?.sdp || !payload?.targetClientId) return;
+    emitToClientInRoom(ctx.room, String(payload.targetClientId), 'voice:answer', {
+      sdp: payload.sdp,
+      originClientId: ctx.participant.clientId,
+    });
+  });
+
+  socket.on('voice:ice-candidate', (payload = {}) => {
+    const ctx = getValidatedRoomMembership(socket);
+    if (!ctx || !payload?.candidate || !payload?.targetClientId) return;
+    emitToClientInRoom(ctx.room, String(payload.targetClientId), 'voice:ice-candidate', {
+      candidate: payload.candidate,
+      originClientId: ctx.participant.clientId,
+    });
+  });
+
   // Explicit leave frees the seat immediately (or withdraws pending request)
   socket.on('room:leave', (callback = () => {}) => {
     const { roomCode, pendingRoomCode, clientId } = socket.data || {};
@@ -824,6 +890,8 @@ io.on('connection', (socket) => {
           type: 'leave',
           text: `${left.participant.name} left the room`,
         });
+        io.to(roomCode).emit('voice:peer-left', { clientId });
+        io.to(roomCode).emit('voice:members', Array.from(left.room.voiceMembers));
         io.to(roomCode).emit('room:activity', activity);
         broadcastRoomPresence(left.room);
         emitPendingToHost(left.room);
@@ -843,6 +911,11 @@ io.on('connection', (socket) => {
 
     const info = roomStore.markDisconnected(roomCode, socket.id);
     if (!info) return;
+
+    if (info.room.voiceMembers.delete(info.participant.clientId)) {
+      io.to(roomCode).emit('voice:peer-left', { clientId: info.participant.clientId });
+      io.to(roomCode).emit('voice:members', Array.from(info.room.voiceMembers));
+    }
 
     if (
       info.room.screenShare?.active &&
