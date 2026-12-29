@@ -442,18 +442,18 @@ export default function ScreenSharePlayer({
         </div>
 
         {/* Top Live Status Bar */}
-        <div className="absolute inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-black/85 via-black/45 to-transparent px-3.5 py-3">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-cinema-red px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-red-sm">
+        <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/90 via-black/50 to-transparent px-2.5 py-2 sm:px-3.5 sm:py-3">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-cinema-red px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-red-sm">
               <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-              Live Stream
+              Live
             </span>
-            <span className="text-xs font-medium text-white/90">
-              {isPresenter ? 'You are sharing your screen' : `${presenterName || 'Host'}'s screen`}
+            <span className="truncate text-[11px] font-medium text-white/95 sm:text-xs">
+              {isPresenter ? 'Sharing your screen' : `${presenterName || 'Host'}'s screen`}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             {isPresenter ? (
               connectedViewerCount > 0 ? (
                 <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">
@@ -582,7 +582,7 @@ export default function ScreenSharePlayer({
                   type="button"
                   onClick={handleToggleMute}
                   aria-label={isMuted ? 'Unmute' : 'Mute'}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-white transition hover:bg-white/10"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-black/60 text-white backdrop-blur-sm transition hover:bg-white/20 active:scale-95 sm:h-8 sm:w-8 sm:rounded-lg"
                 >
                   {isMuted || volume === 0 ? (
                     <VolumeX className="h-4 w-4 text-red-400" />
@@ -613,7 +613,7 @@ export default function ScreenSharePlayer({
             type="button"
             onClick={toggleFullscreen}
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-200 transition hover:bg-white/10 hover:text-white"
+            className="flex h-9 w-9 items-center justify-center rounded-xl bg-black/60 text-white backdrop-blur-sm transition hover:bg-white/20 active:scale-95 sm:h-8 sm:w-8 sm:rounded-lg"
           >
             {isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
           </button>

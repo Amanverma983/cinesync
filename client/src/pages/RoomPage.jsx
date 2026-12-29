@@ -852,23 +852,24 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
             <button
               type="button"
               onClick={handleCopyLink}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.05] px-3 text-xs font-semibold text-white transition hover:border-white/25 hover:bg-white/10"
+              className="inline-flex h-9 items-center gap-1 rounded-xl border border-white/15 bg-white/[0.08] px-2.5 text-[11px] font-semibold text-white transition hover:border-white/25 hover:bg-white/15 active:scale-95 sm:gap-1.5 sm:px-3 sm:text-xs"
             >
               {copiedLink ? (
                 <Check className="h-3.5 w-3.5 text-emerald-400" />
               ) : (
                 <Link2 className="h-3.5 w-3.5 text-cinema-red" />
               )}
-              <span className="hidden sm:inline">{copiedLink ? 'Link Copied' : 'Invite Link'}</span>
+              <span>{copiedLink ? 'Copied' : 'Invite'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleLeave}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-red-500/25 bg-red-500/10 px-3 text-xs font-semibold text-red-200 transition hover:bg-red-500/20 hover:text-white"
+              aria-label="Leave room"
+              className="inline-flex h-9 items-center gap-1 rounded-xl border border-red-500/35 bg-red-500/15 px-2.5 text-[11px] font-semibold text-red-100 transition hover:bg-red-500/25 hover:text-white active:scale-95 sm:gap-1.5 sm:px-3 sm:text-xs"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Leave</span>
+              <span className="hidden min-[400px]:inline">Leave</span>
             </button>
           </div>
         </div>
@@ -920,10 +921,10 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                   type="button"
                   onClick={stopScreenShare}
                   title="Stop live screen share"
-                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-red-400/40 bg-red-600 px-3 text-xs font-semibold text-white shadow-red-sm transition hover:brightness-110"
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-red-400/50 bg-red-600 px-3 text-xs font-semibold text-white shadow-red-sm transition hover:brightness-110 active:scale-95 sm:h-9"
                 >
-                  <MonitorX className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Stop Share</span>
+                  <MonitorX className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                  <span>Stop Share</span>
                 </button>
               ) : (
                 <button
@@ -931,9 +932,10 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                   onClick={startScreenShare}
                   disabled={screenShare.active && screenShare.hostClientId !== clientId}
                   title="Share live screen & tab audio (WebRTC)"
-                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.06] px-3 text-xs font-semibold text-zinc-100 transition hover:border-cinema-red/50 hover:bg-cinema-red/15 disabled:opacity-45"
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.08] px-3 text-xs font-semibold text-white transition hover:border-cinema-red/50 hover:bg-cinema-red/15 active:scale-95 disabled:opacity-45 sm:h-9"
                 >
-                  <MonitorUp className="h-3.5 w-3.5 text-cinema-red" />
+                  <MonitorUp className="h-4 w-4 text-cinema-red sm:h-3.5 sm:w-3.5" />
+                  <span className="sm:hidden">Share</span>
                   <span className="hidden sm:inline">Share Screen</span>
                 </button>
               )}
@@ -943,7 +945,8 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                   type="button"
                   onClick={handleClearMedia}
                   title="Clear current media"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-400 transition hover:bg-red-500/15 hover:text-red-300"
+                  aria-label="Clear current media"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/[0.06] text-zinc-200 transition hover:bg-red-500/20 hover:text-red-200 active:scale-95 sm:h-9 sm:w-9"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -978,20 +981,20 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
             )}
           </div>
 
-          {/* Player Footer Strip: Sync Status & Quick Reactions */}
-          <div className="order-2 flex flex-col gap-2 rounded-2xl border border-white/[0.07] bg-cinema-surface/70 px-3 py-2 sm:order-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-4 sm:py-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:justify-start sm:gap-3">
-              <span className="inline-flex items-center gap-1.5 text-zinc-300">
+          {/* Player Footer Strip: Sync Status, Voice & Quick Reactions */}
+          <div className="order-2 flex flex-col gap-2 rounded-2xl border border-white/[0.08] bg-cinema-surface/80 px-2.5 py-2.5 sm:order-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-black/35 px-2 py-1 text-[11px] text-zinc-200">
                 {connected ? (
                   <Wifi className="h-3.5 w-3.5 text-emerald-400" />
                 ) : (
                   <WifiOff className="h-3.5 w-3.5 text-amber-400" />
                 )}
-                <span className="font-medium">
-                  {connected ? 'Live Sync Active' : 'Offline'}
+                <span className="font-semibold">
+                  {connected ? 'Synced' : 'Offline'}
                 </span>
                 {rttMs !== null && connected && (
-                  <span className="font-mono text-[11px] text-zinc-500">{rttMs}ms</span>
+                  <span className="font-mono text-[10px] text-zinc-400">{rttMs}ms</span>
                 )}
               </span>
 
@@ -999,30 +1002,30 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                 <button
                   type="button"
                   onClick={handleRequestSync}
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-white/10 hover:text-white active:scale-95"
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-white/15 bg-white/[0.07] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/15 active:scale-95 sm:min-h-0 sm:rounded-lg sm:px-2.5 sm:py-1 sm:text-[11px]"
                 >
-                  <RefreshCw className="h-3 w-3" />
+                  <RefreshCw className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                   Resync
                 </button>
               )}
 
               {/* Live Voice Call Controls */}
               {voice.inVoice ? (
-                <div className="inline-flex items-center gap-1">
+                <div className="inline-flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={voice.toggleMute}
                     title={voice.isMuted ? 'Unmute Microphone' : 'Mute Microphone'}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition active:scale-95 ${
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition active:scale-95 sm:min-h-0 sm:rounded-lg sm:px-2.5 sm:py-1 sm:text-[11px] ${
                       voice.isMuted
-                        ? 'border-red-500/40 bg-red-500/20 text-red-200'
-                        : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                        ? 'border-red-500/50 bg-red-500/25 text-red-100'
+                        : 'border-emerald-500/50 bg-emerald-500/20 text-emerald-100'
                     }`}
                   >
                     {voice.isMuted ? (
-                      <MicOff className="h-3 w-3" />
+                      <MicOff className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                     ) : (
-                      <Mic className="h-3 w-3 animate-pulse" />
+                      <Mic className="h-3.5 w-3.5 animate-pulse sm:h-3 sm:w-3" />
                     )}
                     {voice.isMuted ? 'Muted' : 'Mic ON'}
                   </button>
@@ -1030,9 +1033,10 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                     type="button"
                     onClick={voice.leaveVoice}
                     title="Leave Voice Call"
-                    className="inline-flex items-center justify-center rounded-lg border border-red-500/35 bg-red-600/80 px-2 py-1 text-[11px] text-white transition hover:bg-red-500 active:scale-95"
+                    aria-label="Leave Voice Call"
+                    className="inline-flex min-h-[34px] items-center justify-center rounded-xl border border-red-500/40 bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-500 active:scale-95 sm:min-h-0 sm:rounded-lg sm:px-2 sm:py-1 sm:text-[11px]"
                   >
-                    <PhoneOff className="h-3 w-3" />
+                    <PhoneOff className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                   </button>
                 </div>
               ) : (
@@ -1041,16 +1045,16 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
                   onClick={voice.joinVoice}
                   disabled={voice.joiningVoice}
                   title="Talk live with your friends while watching"
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition hover:border-emerald-500/45 hover:bg-emerald-500/15 hover:text-emerald-200 active:scale-95 disabled:opacity-50"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/25 active:scale-95 disabled:opacity-50 sm:min-h-0 sm:rounded-lg sm:border-white/12 sm:bg-white/[0.05] sm:px-2.5 sm:py-1 sm:text-[11px] sm:text-zinc-200"
                 >
                   {voice.joiningVoice ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin sm:h-3 sm:w-3" />
                   ) : (
-                    <Mic className="h-3 w-3 text-emerald-400" />
+                    <Mic className="h-3.5 w-3.5 text-emerald-400 sm:h-3 sm:w-3" />
                   )}
                   Voice
                   {voice.voiceMembers.length > 0 && (
-                    <span className="ml-0.5 rounded-full bg-emerald-500/25 px-1.5 font-mono text-[10px] text-emerald-300">
+                    <span className="ml-0.5 rounded-full bg-emerald-500/30 px-1.5 font-mono text-[10px] text-emerald-200">
                       {voice.voiceMembers.length}
                     </span>
                   )}
@@ -1319,7 +1323,7 @@ export default function RoomPage({ code, displayName, clientId, onLeaveRoom, not
           </div>
 
           {/* Tabbed Panel: Chat | Viewers (mobile) | Activity */}
-          <div className="flex h-[380px] flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-cinema-surface/80 sm:h-[420px] lg:h-[calc(100vh-290px)] lg:min-h-[340px]">
+          <div className="flex h-[340px] flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-cinema-surface/80 sm:h-[420px] lg:h-[calc(100vh-290px)] lg:min-h-[340px]">
             <div className="grid grid-cols-3 border-b border-white/[0.07] p-1 lg:grid-cols-2">
               <button
                 type="button"

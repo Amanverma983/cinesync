@@ -379,6 +379,23 @@ export default function UniversalPlayer({
     }
   };
 
+  // Toggle controls on touch tap while playing (desktop click still plays/pauses)
+  const handleVideoSurfaceClick = () => {
+    const isCoarsePointer =
+      typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+    if (isCoarsePointer && isPlaying) {
+      if (showControls) {
+        clearTimeout(hideControlsTimerRef.current);
+        setShowControls(false);
+        setShowRateMenu(false);
+      } else {
+        revealControls();
+      }
+      return;
+    }
+    togglePlay();
+  };
+
   // Keyboard shortcuts for direct HTML5 player
   useEffect(() => {
     if (media?.type !== 'direct') return;
@@ -588,7 +605,7 @@ export default function UniversalPlayer({
         playsInline
         preload="metadata"
         className="h-full w-full cursor-pointer object-contain bg-black"
-        onClick={togglePlay}
+        onClick={handleVideoSurfaceClick}
         onDoubleClick={toggleFullscreen}
         onLoadedMetadata={(e) => {
           const v = e.currentTarget;
@@ -809,7 +826,7 @@ export default function UniversalPlayer({
 
       {/* Bottom Controls Bar */}
       <div
-        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3 pb-3 pt-10 transition-opacity duration-300 sm:px-4 ${
+        className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/80 to-transparent px-2 pb-2.5 pt-8 transition-opacity duration-300 sm:px-4 sm:pb-3 sm:pt-10 ${
           showControls ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >
@@ -823,11 +840,11 @@ export default function UniversalPlayer({
           aria-valuenow={Math.floor(currentTime)}
           onClick={handleProgressSeek}
           onTouchEnd={handleProgressSeek}
-          className="group/bar relative mb-2 flex h-7 cursor-pointer items-center touch-none sm:mb-2.5 sm:h-5"
+          className="group/bar relative mb-1.5 flex h-7 cursor-pointer items-center touch-none sm:mb-2.5 sm:h-5"
         >
-          <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/20 transition-all group-hover/bar:h-2">
+          <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/25 transition-all group-hover/bar:h-2">
             <div
-              className="absolute inset-y-0 left-0 bg-white/30"
+              className="absolute inset-y-0 left-0 bg-white/35"
               style={{ width: `${bufferedPct}%` }}
             />
             <div
@@ -841,19 +858,19 @@ export default function UniversalPlayer({
           />
         </div>
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-1 sm:gap-2">
           {/* Left Controls */}
-          <div className="flex items-center gap-1 sm:gap-2">
+          <div className="flex min-w-0 items-center gap-0.5 sm:gap-2">
             <button
               type="button"
               onClick={togglePlay}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="flex h-10 w-10 items-center justify-center rounded-lg text-white transition hover:bg-white/10 active:bg-white/15 sm:h-9 sm:w-9"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white transition hover:bg-white/20 active:scale-95 sm:bg-transparent"
             >
               {isPlaying ? (
-                <Pause className="h-5 w-5 fill-current" />
+                <Pause className="h-4 w-4 fill-current sm:h-5 sm:w-5" />
               ) : (
-                <Play className="ml-0.5 h-5 w-5 fill-current" />
+                <Play className="ml-0.5 h-4 w-4 fill-current sm:h-5 sm:w-5" />
               )}
             </button>
 
@@ -861,7 +878,7 @@ export default function UniversalPlayer({
               type="button"
               onClick={() => seekBy(-10)}
               aria-label="Rewind 10 seconds"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-200 transition hover:bg-white/10 hover:text-white"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-100 transition hover:bg-white/15 active:scale-95"
             >
               <RotateCcw className="h-4 w-4" />
             </button>
@@ -870,18 +887,18 @@ export default function UniversalPlayer({
               type="button"
               onClick={() => seekBy(10)}
               aria-label="Forward 10 seconds"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-200 transition hover:bg-white/10 hover:text-white"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-100 transition hover:bg-white/15 active:scale-95"
             >
               <RotateCw className="h-4 w-4" />
             </button>
 
             {/* Volume */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={toggleMute}
                 aria-label={isMuted ? 'Unmute' : 'Mute'}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-200 transition hover:bg-white/10 hover:text-white"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-100 transition hover:bg-white/15 active:scale-95"
               >
                 {isMuted || volume === 0 ? (
                   <VolumeX className="h-4 w-4 text-red-400" />
@@ -901,27 +918,27 @@ export default function UniversalPlayer({
               />
             </div>
 
-            <div className="ml-1 font-mono text-[11px] text-zinc-200 sm:text-xs">
+            <div className="ml-0.5 truncate font-mono text-[10px] tabular-nums text-zinc-100 sm:ml-1 sm:text-xs">
               <span>{formatTime(currentTime)}</span>
-              <span className="mx-1 text-zinc-500">/</span>
-              <span className="text-zinc-400">{formatTime(duration)}</span>
+              <span className="mx-0.5 text-zinc-400 sm:mx-1">/</span>
+              <span className="text-zinc-300">{formatTime(duration)}</span>
             </div>
           </div>
 
           {/* Right Controls */}
-          <div className="flex items-center gap-1 sm:gap-1.5">
+          <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
             {/* Speed Menu */}
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setShowRateMenu((prev) => !prev)}
-                className="rounded-lg px-2 py-1 font-mono text-xs font-semibold text-zinc-200 transition hover:bg-white/10 hover:text-white"
+                className="rounded-lg bg-white/10 px-1.5 py-1 font-mono text-[11px] font-semibold text-white transition hover:bg-white/20 sm:bg-transparent sm:px-2 sm:text-xs"
                 aria-label="Playback speed"
               >
                 {playbackRate}x
               </button>
               {showRateMenu && (
-                <div className="absolute bottom-10 right-0 z-30 flex flex-col overflow-hidden rounded-xl border border-white/12 bg-[#121218]/95 p-1 shadow-2xl backdrop-blur-xl">
+                <div className="absolute bottom-10 right-0 z-30 flex flex-col overflow-hidden rounded-xl border border-white/15 bg-[#121218]/95 p-1 shadow-2xl backdrop-blur-xl">
                   {PLAYBACK_RATES.map((rate) => (
                     <button
                       key={rate}
@@ -955,7 +972,7 @@ export default function UniversalPlayer({
               type="button"
               onClick={toggleFullscreen}
               aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-              className="flex h-10 w-10 items-center justify-center rounded-lg text-zinc-200 transition hover:bg-white/10 hover:text-white active:bg-white/15 sm:h-8 sm:w-8"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white transition hover:bg-white/20 active:scale-95 sm:h-8 sm:w-8 sm:bg-transparent"
             >
               {isFullscreen ? (
                 <Minimize className="h-4 w-4" />
